@@ -1,20 +1,229 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <databaseChangeLog
-    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
-    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-    xsi:schemaLocation="
-        http://www.liquibase.org/xml/ns/dbchangelog
-        https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.17.xsd">
+		xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+		xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+		xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.17.xsd">
 
-    <!-- QBILL schema (not public) -->
-    <include file="db/changelog/001-qbill-schema/changelog-001-create-qbill-schema.xml"/>
+	<!-- ========== QBILL schema (not public) ========== -->
 
-    <!-- QBILL tables mirrored from BITS_MS public.* definitions -->
-    <include file="db/changelog/002-qbill-tables/changelog-002-create-business-units.xml"/>
-    <include file="db/changelog/002-qbill-tables/changelog-003-create-customer.xml"/>
+	<changeSet id="20251203-01-create-qbill-schema" author="gouse">
+		<preConditions onFail="MARK_RAN">
+			<not>
+				<schemaExists schemaName="qbill"/>
+			</not>
+		</preConditions>
 
-    <!-- Seed / load data from Downloads exports placed under 003-qbill-data/data -->
-    <include file="db/changelog/003-qbill-data/changelog-004-load-business-units.xml"/>
-    <include file="db/changelog/003-qbill-data/changelog-005-load-customer.xml"/>
+		<comment>Create dedicated QBILL schema (not public)</comment>
+
+		<sql>
+			CREATE SCHEMA IF NOT EXISTS qbill;
+		</sql>
+
+		<rollback>
+			DROP SCHEMA IF EXISTS qbill CASCADE;
+		</rollback>
+	</changeSet>
+
+	<!-- ========== qbill.business_units (same shape as BITS_MS public.business_units) ========== -->
+
+	<changeSet id="20251203-02-create-qbill-business-units" author="gouse">
+		<preConditions onFail="MARK_RAN">
+			<not>
+				<tableExists tableName="business_units" schemaName="qbill"/>
+			</not>
+		</preConditions>
+
+		<comment>Create qbill.business_units (QBILL schema, not public)</comment>
+
+		<createSequence
+				sequenceName="business_units_id_seq"
+				schemaName="qbill"
+				startValue="1"
+				incrementBy="1"/>
+
+		<createSequence
+				sequenceName="business_units_org_id_seq"
+				schemaName="qbill"
+				startValue="1"
+				incrementBy="1"/>
+
+		<createTable tableName="business_units" schemaName="qbill">
+			<column name="id" type="BIGINT"
+					defaultValueComputed="nextval('qbill.business_units_id_seq')">
+				<constraints nullable="false"
+							 primaryKey="true"
+							 primaryKeyName="business_units_pkey"/>
+			</column>
+
+			<column name="org_id" type="BIGINT"
+					defaultValueComputed="nextval('qbill.business_units_org_id_seq')">
+				<constraints nullable="false"/>
+			</column>
+
+			<column name="name" type="VARCHAR(960)"/>
+			<column name="date_from" type="DATE"/>
+			<column name="date_to" type="DATE"/>
+			<column name="status" type="VARCHAR(120)"/>
+
+			<column name="created_by" type="BIGINT"/>
+			<column name="creation_date" type="TIMESTAMP"/>
+			<column name="last_updated_by" type="BIGINT"/>
+			<column name="last_update_date" type="TIMESTAMP"/>
+
+			<column name="attribute_category" type="VARCHAR(30)"/>
+
+			<column name="attribute1" type="VARCHAR(150)"/>
+			<column name="attribute2" type="VARCHAR(150)"/>
+			<column name="attribute3" type="VARCHAR(150)"/>
+			<column name="attribute4" type="VARCHAR(150)"/>
+			<column name="attribute5" type="VARCHAR(150)"/>
+			<column name="attribute6" type="VARCHAR(150)"/>
+			<column name="attribute7" type="VARCHAR(150)"/>
+			<column name="attribute8" type="VARCHAR(150)"/>
+			<column name="attribute9" type="VARCHAR(150)"/>
+			<column name="attribute10" type="VARCHAR(150)"/>
+			<column name="attribute11" type="VARCHAR(150)"/>
+			<column name="attribute12" type="VARCHAR(150)"/>
+			<column name="attribute13" type="VARCHAR(150)"/>
+			<column name="attribute14" type="VARCHAR(150)"/>
+			<column name="attribute15" type="VARCHAR(150)"/>
+			<column name="attribute16" type="VARCHAR(150)"/>
+			<column name="attribute17" type="VARCHAR(150)"/>
+			<column name="attribute18" type="VARCHAR(150)"/>
+			<column name="attribute19" type="VARCHAR(150)"/>
+			<column name="attribute20" type="VARCHAR(150)"/>
+
+			<column name="orig_system_reference" type="VARCHAR(150)"/>
+			<column name="orig_system_reference_value" type="VARCHAR(150)"/>
+
+			<column name="tenant_id" type="BIGINT"/>
+			<column name="bill_sch_status" type="VARCHAR(150)"/>
+			<column name="acct_address_set_id" type="BIGINT"/>
+
+			<column name="bu_code" type="VARCHAR(150)"/>
+			<column name="parent_code" type="VARCHAR(150)"/>
+			<column name="parent_name" type="VARCHAR(250)"/>
+
+			<column name="set_of_books_id" type="BIGINT"/>
+			<column name="conversion_type" type="VARCHAR(250)"/>
+			<column name="accounting_period_frequency" type="VARCHAR(20)"/>
+
+			<column name="product_catalog_id" type="BIGINT"/>
+			<column name="invoice_trx_type" type="VARCHAR(240)"/>
+			<column name="credit_memo_trx_type" type="VARCHAR(240)"/>
+			<column name="adj_trx_type" type="VARCHAR(240)"/>
+			<column name="adj_credit_trx_type" type="VARCHAR(240)"/>
+
+			<column name="primary_legal_entity_id" type="BIGINT"/>
+			<column name="ledger" type="VARCHAR(250)"/>
+			<column name="price_list_id" type="BIGINT"/>
+			<column name="ledger_id" type="BIGINT"/>
+
+			<column name="ar_disbursement_type" type="VARCHAR(30)"/>
+			<column name="enable_amendement" type="VARCHAR(20)"/>
+			<column name="min_approval_amount" type="NUMERIC"/>
+
+			<column name="tax_control" type="VARCHAR(25)"/>
+			<column name="territory_code" type="VARCHAR(150)"/>
+			<column name="calendar" type="VARCHAR(25)"/>
+		</createTable>
+
+		<rollback>
+			<dropTable tableName="business_units" schemaName="qbill" cascadeConstraints="true"/>
+			<dropSequence sequenceName="business_units_org_id_seq" schemaName="qbill"/>
+			<dropSequence sequenceName="business_units_id_seq" schemaName="qbill"/>
+		</rollback>
+	</changeSet>
+
+	<!-- ========== qbill.customer (same shape as BITS_MS public.customer) ========== -->
+
+	<changeSet id="20251203-03-create-qbill-customer" author="gouse">
+		<preConditions onFail="MARK_RAN">
+			<not>
+				<tableExists tableName="customer" schemaName="qbill"/>
+			</not>
+		</preConditions>
+
+		<comment>Create qbill.customer (QBILL schema, not public)</comment>
+
+		<createTable tableName="customer" schemaName="qbill">
+			<column autoIncrement="true" name="id" type="BIGINT">
+				<constraints nullable="false"
+							 primaryKey="true"
+							 primaryKeyName="customer_pkey"/>
+			</column>
+			<column name="name" type="VARCHAR(255)"/>
+			<column name="purchase_order" type="VARCHAR(2000)"/>
+			<column name="tel_no" type="VARCHAR(50)"/>
+			<column name="fax_no" type="VARCHAR(50)"/>
+			<column name="po_no" type="VARCHAR(100)"/>
+			<column name="po_date" type="date"/>
+			<column name="type" type="VARCHAR(100)"/>
+			<column name="ld_applicable" type="VARCHAR(3)"/>
+		</createTable>
+
+		<rollback>
+			<dropTable tableName="customer" schemaName="qbill" cascadeConstraints="true"/>
+		</rollback>
+	</changeSet>
+
+	<!-- ========== Data scripts (from Downloads exports) ========== -->
+
+	<!--
+	  Source: C:\Users\Gouse\Downloads\business_units.txt
+	  File:   db/changelog/data/business_units.txt
+	-->
+	<changeSet id="20251203-04-load-qbill-business-units" author="gouse" context="with-data">
+		<preConditions onFail="MARK_RAN">
+			<tableExists tableName="business_units" schemaName="qbill"/>
+			<sqlCheck expectedResult="0">
+				SELECT COUNT(*) FROM qbill.business_units
+			</sqlCheck>
+		</preConditions>
+
+		<comment>Load business_units into qbill from data/business_units.txt</comment>
+
+		<sql>SET search_path TO qbill;</sql>
+
+		<sqlFile
+				path="data/business_units.txt"
+				relativeToChangelogFile="true"
+				splitStatements="true"
+				stripComments="true"
+				endDelimiter=";"/>
+
+		<rollback>
+			<sql>TRUNCATE TABLE qbill.business_units RESTART IDENTITY CASCADE;</sql>
+		</rollback>
+	</changeSet>
+
+	<!--
+	  Source: C:\Users\Gouse\Downloads\Customer
+	  File:   db/changelog/data/Customer/customer.sql
+	  Add more <sqlFile> entries below for each extra script in that folder.
+	-->
+	<changeSet id="20251203-05-load-qbill-customer" author="gouse" context="with-data">
+		<preConditions onFail="MARK_RAN">
+			<tableExists tableName="customer" schemaName="qbill"/>
+			<sqlCheck expectedResult="0">
+				SELECT COUNT(*) FROM qbill.customer
+			</sqlCheck>
+		</preConditions>
+
+		<comment>Load customer into qbill from data/Customer scripts</comment>
+
+		<sql>SET search_path TO qbill;</sql>
+
+		<sqlFile
+				path="data/Customer/customer.sql"
+				relativeToChangelogFile="true"
+				splitStatements="true"
+				stripComments="true"
+				endDelimiter=";"/>
+
+		<rollback>
+			<sql>TRUNCATE TABLE qbill.customer RESTART IDENTITY CASCADE;</sql>
+		</rollback>
+	</changeSet>
 
 </databaseChangeLog>
