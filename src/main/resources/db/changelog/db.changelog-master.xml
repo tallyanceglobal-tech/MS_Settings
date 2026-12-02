@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="
+        http://www.liquibase.org/xml/ns/dbchangelog
+        https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.17.xsd">
+
+    <!-- QBILL schema (not public) -->
+    <include file="db/changelog/001-qbill-schema/changelog-001-create-qbill-schema.xml"/>
+
+    <!-- QBILL tables mirrored from BITS_MS public.* definitions -->
+    <include file="db/changelog/002-qbill-tables/changelog-002-create-business-units.xml"/>
+    <include file="db/changelog/002-qbill-tables/changelog-003-create-customer.xml"/>
+
+    <!-- Seed / load data from Downloads exports placed under 003-qbill-data/data -->
+    <include file="db/changelog/003-qbill-data/changelog-004-load-business-units.xml"/>
+    <include file="db/changelog/003-qbill-data/changelog-005-load-customer.xml"/>
+
+</databaseChangeLog>

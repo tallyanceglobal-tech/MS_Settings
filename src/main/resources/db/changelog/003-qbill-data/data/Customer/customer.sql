@@ -1,0 +1,6 @@
+-- Replace this file with SQL from:
+--   C:\Users\Gouse\Downloads\Customer
+--
+-- Target schema: qbill (search_path is set by the changelog before this file runs)
+-- Example:
+-- INSERT INTO customer (name, type, ld_applicable) VALUES ('Acme Corp', 'EXTERNAL', 'N');

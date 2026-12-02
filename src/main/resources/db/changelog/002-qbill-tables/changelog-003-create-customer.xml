@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="
+        http://www.liquibase.org/xml/ns/dbchangelog
+        https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.17.xsd">
+
+    <!--
+      Same shape as BITS_MS public.customer
+      (changeSet author="user (generated)" id="1757747374037-11"),
+      created under schema qbill instead of public.
+    -->
+    <changeSet id="20251203-03-create-qbill-customer" author="gouse">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <tableExists tableName="customer" schemaName="qbill"/>
+            </not>
+        </preConditions>
+
+        <comment>Create qbill.customer (QBILL schema, not public)</comment>
+
+        <createTable tableName="customer" schemaName="qbill">
+            <column autoIncrement="true" name="id" type="BIGINT">
+                <constraints nullable="false"
+                             primaryKey="true"
+                             primaryKeyName="customer_pkey"/>
+            </column>
+            <column name="name" type="VARCHAR(255)"/>
+            <column name="purchase_order" type="VARCHAR(2000)"/>
+            <column name="tel_no" type="VARCHAR(50)"/>
+            <column name="fax_no" type="VARCHAR(50)"/>
+            <column name="po_no" type="VARCHAR(100)"/>
+            <column name="po_date" type="date"/>
+            <column name="type" type="VARCHAR(100)"/>
+            <column name="ld_applicable" type="VARCHAR(3)"/>
+        </createTable>
+
+        <rollback>
+            <dropTable tableName="customer" schemaName="qbill" cascadeConstraints="true"/>
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>

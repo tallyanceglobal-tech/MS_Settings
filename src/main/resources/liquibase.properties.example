@@ -1,0 +1,7 @@
+# Copy to liquibase.properties and fill in local values. Do not commit secrets.
+url=jdbc:postgresql://localhost:5432/your_database
+username=postgres
+password=
+driver=org.postgresql.Driver
+changeLogFile=src/main/resources/db/changelog/db.changelog-master.xml
+logLevel=info
