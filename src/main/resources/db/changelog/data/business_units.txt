@@ -1,6 +1,0 @@
--- Replace this file with the contents of:
---   C:\Users\Gouse\Downloads\business_units.txt
---
--- Target schema: qbill (search_path is set by the changelog before this file runs)
--- Example:
--- INSERT INTO business_units (name, status, bu_code) VALUES ('HQ', 'A', 'HQ01');

@@ -1,0 +1,45 @@
+/target/
+/.idea/
+/*.iml
+/.vscode/
+/.classpath
+/.project/
+/.settings/
+*.log
+.DS_Store
+README.md
+**/README.md
+
+
+# Local secrets / machine-specific config
+liquibase.properties
+application-local.yml
+application-local.properties
+.env
+.env.*
+
+# Cursor / IDE tooling (not part of the app)
+.github/modernize/
+
+# Node (UT builder)
+node_modules/
+**/node_modules/
+/package.json
+package-lock.json
+
+# Generated UT evidence
+/test-results/
+*.xlsx.tmp.xlsx
+
+# Local helper dumps / scripts / DDL (kept under Beg/Downloads, not in repo)
+/FinalEntity/
+/scripts/
+/mvnw
+/mvnw.cmd
+/.mvn/
+/src/main/resources/db/changelog/scripts/
+**/db/changelog/scripts/
+
+/postman/
+
+/application-local.yml

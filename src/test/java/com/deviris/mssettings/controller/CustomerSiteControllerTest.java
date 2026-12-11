@@ -1,0 +1,51 @@
+package com.deviris.mssettings.controller;
+
+import com.deviris.mssettings.entity.CustAccount;
+import com.deviris.mssettings.exception.ApiExceptionHandler;
+import com.deviris.mssettings.exception.ResourceNotFoundException;
+import com.deviris.mssettings.service.CustomerService;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.web.servlet.MockMvc;
+
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@WebMvcTest(CustomerSiteController.class)
+@Import(ApiExceptionHandler.class)
+class CustomerSiteControllerTest {
+
+	@Autowired
+	private MockMvc mockMvc;
+
+	@MockBean
+	private CustomerService customerService;
+
+	@Test
+	void getAccountBySiteId_external() throws Exception {
+		CustAccount account = new CustAccount();
+		account.setCustAccountId(7L);
+		account.setAccountNumber("C-7");
+		when(customerService.getCustomerAccountBySiteId(15L)).thenReturn(account);
+
+		mockMvc.perform(get("/api/external/v1/customer-sites/15/account"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.custAccountId").value(7))
+				.andExpect(jsonPath("$.accountNumber").value("C-7"));
+	}
+
+	@Test
+	void getAccountBySiteId_notFound() throws Exception {
+		when(customerService.getCustomerAccountBySiteId(404L))
+				.thenThrow(new ResourceNotFoundException("Customer site not found for id=404"));
+
+		mockMvc.perform(get("/api/internal/v1/customer-sites/404/account"))
+				.andExpect(status().isNotFound())
+				.andExpect(jsonPath("$.message").value("Customer site not found for id=404"));
+	}
+}
