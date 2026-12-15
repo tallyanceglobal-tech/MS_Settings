@@ -9,12 +9,12 @@ import java.time.LocalDate;
 @Getter
 @Setter
 @Entity
-@Table(name = "cust_acct_sites_all", schema = "qbill")
+@Table(name = "cust_acct_sites_all")
 public class CustAcctSite {
 
     @Id
     @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "cust_acct_site_id_seq")
-    @SequenceGenerator(name = "cust_acct_site_id_seq", sequenceName = "cust_acct_sites_all_cust_acct_site_id_seq", schema = "qbill", allocationSize = 1)
+    @SequenceGenerator(name = "cust_acct_site_id_seq", sequenceName = "cust_acct_sites_all_cust_acct_site_id_seq", allocationSize = 1)
     @Column(name = "cust_acct_site_id")
     private Long custAcctSiteId;
 

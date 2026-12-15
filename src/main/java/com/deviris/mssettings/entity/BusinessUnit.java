@@ -10,7 +10,7 @@ import java.time.LocalDateTime;
 @Getter
 @Setter
 @Entity
-@Table(name = "business_units", schema = "qbill")
+@Table(name = "business_units")
 public class BusinessUnit {
 
     @Column(name = "id", insertable = false, updatable = false)
@@ -18,7 +18,7 @@ public class BusinessUnit {
 
     @Id
     @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "bu_org_id_seq")
-    @SequenceGenerator(name = "bu_org_id_seq", sequenceName = "business_units_org_id_seq", schema = "qbill", allocationSize = 1)
+    @SequenceGenerator(name = "bu_org_id_seq", sequenceName = "business_units_org_id_seq", allocationSize = 1)
     @Column(name = "org_id")
     private Long orgId;
 

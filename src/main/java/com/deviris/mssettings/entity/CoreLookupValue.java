@@ -14,7 +14,7 @@ import java.time.LocalDateTime;
 @Getter
 @Setter
 @Entity
-@Table(name = "core_lookup_values", schema = "qbill")
+@Table(name = "core_lookup_values")
 public class CoreLookupValue {
 
 	@Id
