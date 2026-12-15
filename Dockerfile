@@ -14,7 +14,7 @@ WORKDIR /app
 COPY --from=build /app/target/*.jar app.jar
 
 ENV TZ=Asia/Kolkata
-EXPOSE 8081
+EXPOSE 7070
 
 # All settings (DB, Redis, port) come from environment variables, see deploy/server.env.example
 ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar app.jar"]

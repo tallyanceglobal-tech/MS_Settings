@@ -17,7 +17,7 @@ pipeline {
             steps {
                 sh '''
                     for i in $(seq 1 30); do
-                        if curl -fs http://ms-settings:8081/api/external/v1/ui-config > /dev/null; then
+                        if curl -fs http://ms-settings:7070/api/external/v1/ui-config > /dev/null; then
                             echo "Backend is up"
                             exit 0
                         fi
