@@ -1,0 +1,38 @@
+# Production: run on the VPS with
+#   docker compose -f docker-compose.prod.yml up -d --build
+# Secrets live only on the server in /opt/tallyance/env/ms-settings.env (never in git).
+name: ms-settings
+
+services:
+  redis:
+    image: redis:7
+    container_name: ms-settings-redis
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    restart: unless-stopped
+    networks:
+      - tallyance
+
+  ms-settings:
+    build: .
+    image: ms-settings:latest
+    container_name: ms-settings
+    env_file:
+      - /opt/tallyance/env/ms-settings.env
+    environment:
+      JAVA_OPTS: "-Xms256m -Xmx512m"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      - redis
+    restart: unless-stopped
+    networks:
+      - tallyance
+
+volumes:
+  redis-data:
+
+networks:
+  tallyance:
+    external: true

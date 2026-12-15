@@ -1,0 +1,12 @@
+target
+.git
+.idea
+.vscode
+*.log
+.env
+.env.*
+application-local.yml
+Dockerfile
+docker-compose*.yml
+Jenkinsfile
+deploy
