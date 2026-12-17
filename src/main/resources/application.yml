@@ -42,6 +42,12 @@ spring:
       port: ${REDIS_PORT}
       timeout: ${REDIS_TIMEOUT}
 
+auth:
+  token-secret: ${AUTH_TOKEN_SECRET}
+  token-ttl-seconds: ${AUTH_TOKEN_TTL_SECONDS:900}
+  # Dynamic login form entityName that may be fetched before a token exists
+  public-login-entity: ${AUTH_PUBLIC_LOGIN_ENTITY:USER_LOGIN}
+
 server:
   port: ${SERVER_PORT}
 

@@ -32989,5 +32989,57 @@
         ]
       }
     ]
+  },
+  {
+    "configEntityId": 9001,
+    "configId": 1,
+    "name": "userLogin",
+    "entityName": "USER_LOGIN",
+    "seqNo": 999,
+    "configType": "OBJECT",
+    "prompt": "Login",
+    "visible": "Y",
+    "tabs": [
+      {
+        "tabName": "loginTab",
+        "prompt": "Sign in",
+        "tabSeqNo": "1",
+        "visible": "Y",
+        "fields": [
+          {
+            "configDetailsId": 900101,
+            "javaName": "username",
+            "dbName": "USERNAME",
+            "prompt": "Username",
+            "dataType": "string",
+            "fieldType": "TEXT_BOX",
+            "fieldPosition": "LFT",
+            "fieldSeqNo": "1",
+            "visible": "Y",
+            "required": "Y",
+            "lovType": null,
+            "lovApi": null,
+            "lovKey": null,
+            "lovValue": null
+          },
+          {
+            "configDetailsId": 900102,
+            "javaName": "password",
+            "dbName": "PASSWORD",
+            "prompt": "Password",
+            "dataType": "string",
+            "fieldType": "PASSWORD",
+            "fieldPosition": "RHT",
+            "fieldSeqNo": "1",
+            "visible": "Y",
+            "required": "Y",
+            "lovType": null,
+            "lovApi": null,
+            "lovKey": null,
+            "lovValue": null
+          }
+        ]
+      }
+    ]
   }
 ]

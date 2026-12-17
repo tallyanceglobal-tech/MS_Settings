@@ -11,12 +11,22 @@ README.md
 **/README.md
 
 
-# Local secrets / machine-specific config
+# Local secrets / machine-specific config (keep on disk; do not commit)
 liquibase.properties
 application-local.yml
 application-local.properties
+application-dev.yml
+application-*.local.yml
+application-*.local.properties
 .env
 .env.*
+!.env.example
+!application-local.yml.example
+docker-compose.override.yml
+
+# Local/dev seed with test user hashes — keep working copy; use .example in git
+src/main/resources/db/seed-core-user.sql
+!src/main/resources/db/seed-core-user.sql.example
 
 # Cursor / IDE tooling (not part of the app)
 .github/modernize/
@@ -41,5 +51,3 @@ package-lock.json
 **/db/changelog/scripts/
 
 /postman/
-
-/application-local.yml

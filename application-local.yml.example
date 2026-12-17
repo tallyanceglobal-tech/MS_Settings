@@ -1,0 +1,28 @@
+# Copy to application-local.yml (gitignored) and fill in local values.
+# spring.config.import loads ./application-local.yml optionally.
+
+DB_URL: jdbc:postgresql://127.0.0.1:5432/YOUR_DB_NAME
+DB_USERNAME: YOUR_DB_USERNAME
+DB_PASSWORD: YOUR_DB_PASSWORD
+DB_INIT_SQL: SET TIME ZONE 'Asia/Kolkata'
+DB_SCHEMA: public
+DB_TIMEZONE: Asia/Kolkata
+
+REDIS_HOST: 127.0.0.1
+REDIS_PORT: 6379
+REDIS_TIMEOUT: 3s
+
+SERVER_PORT: 7070
+
+SPRINGDOC_API_DOCS_PATH: /api-docs
+SPRINGDOC_SWAGGER_UI_PATH: /swagger-ui.html
+
+UI_CONFIG_REDIS_AUTO_LOAD: true
+UI_CONFIG_CLASSPATH_RESOURCE: ui-config/ui-config-all-entities.json
+
+LOG_LEVEL_APP: INFO
+
+# JWT / auth (local only — use a long random secret, never commit real values)
+AUTH_TOKEN_SECRET: REPLACE_WITH_LONG_RANDOM_SECRET_AT_LEAST_32_CHARS
+AUTH_TOKEN_TTL_SECONDS: 900
+AUTH_PUBLIC_LOGIN_ENTITY: USER_LOGIN
