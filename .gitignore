@@ -14,14 +14,18 @@ README.md
 # Local secrets / machine-specific config (keep on disk; do not commit)
 liquibase.properties
 application-local.yml
+application-local.yaml
 application-local.properties
 application-dev.yml
+application-dev.yaml
 application-*.local.yml
+application-*.local.yaml
 application-*.local.properties
 .env
 .env.*
 !.env.example
 !application-local.yml.example
+!application-local.yaml.example
 docker-compose.override.yml
 
 # Local/dev seed with test user hashes — keep working copy; use .example in git

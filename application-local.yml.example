@@ -18,7 +18,6 @@ SPRINGDOC_API_DOCS_PATH: /api-docs
 SPRINGDOC_SWAGGER_UI_PATH: /swagger-ui.html
 
 UI_CONFIG_REDIS_AUTO_LOAD: true
-UI_CONFIG_CLASSPATH_RESOURCE: ui-config/ui-config-all-entities.json
 
 LOG_LEVEL_APP: INFO
 

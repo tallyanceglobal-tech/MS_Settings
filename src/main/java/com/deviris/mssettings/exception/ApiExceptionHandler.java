@@ -33,6 +33,11 @@ public class ApiExceptionHandler {
 		return build(HttpStatus.UNAUTHORIZED, ex.getMessage());
 	}
 
+	@ExceptionHandler(ForbiddenException.class)
+	public ResponseEntity<Map<String, Object>> handleForbidden(ForbiddenException ex) {
+		return build(HttpStatus.FORBIDDEN, ex.getMessage());
+	}
+
 	@ExceptionHandler(IllegalArgumentException.class)
 	public ResponseEntity<Map<String, Object>> handleBadRequest(IllegalArgumentException ex) {
 		return build(HttpStatus.BAD_REQUEST, ex.getMessage());
@@ -42,43 +47,46 @@ public class ApiExceptionHandler {
 	public ResponseEntity<Map<String, Object>> handleValidation(MethodArgumentNotValidException ex) {
 		String message = ex.getBindingResult().getFieldErrors().stream()
 				.findFirst()
-				.map(err -> err.getField() + ": " + err.getDefaultMessage())
-				.orElse("Validation failed");
+				.map(err -> {
+					String field = err.getField() == null ? "This field" : err.getField();
+					String detail = err.getDefaultMessage() == null ? "has an invalid value." : err.getDefaultMessage();
+					return field + " " + detail;
+				})
+				.orElse("Please check the form and try again.");
 		return build(HttpStatus.BAD_REQUEST, message);
 	}
 
 	@ExceptionHandler(MethodArgumentTypeMismatchException.class)
 	public ResponseEntity<Map<String, Object>> handleTypeMismatch(MethodArgumentTypeMismatchException ex) {
-		String name = ex.getName() != null ? ex.getName() : "parameter";
-		return build(HttpStatus.BAD_REQUEST, "Invalid value for " + name + ": " + ex.getValue());
+		return build(HttpStatus.BAD_REQUEST, "Please enter a valid value.");
 	}
 
 	@ExceptionHandler(HttpMessageNotReadableException.class)
 	public ResponseEntity<Map<String, Object>> handleUnreadable(HttpMessageNotReadableException ex) {
-		return build(HttpStatus.BAD_REQUEST, "Malformed JSON request body");
+		return build(HttpStatus.BAD_REQUEST, "The request could not be read. Please try again.");
 	}
 
 	@ExceptionHandler(HttpRequestMethodNotSupportedException.class)
 	public ResponseEntity<Map<String, Object>> handleMethodNotAllowed(HttpRequestMethodNotSupportedException ex) {
-		return build(HttpStatus.METHOD_NOT_ALLOWED, ex.getMessage());
+		return build(HttpStatus.METHOD_NOT_ALLOWED, "This action is not allowed.");
 	}
 
 	@ExceptionHandler(NoResourceFoundException.class)
 	public ResponseEntity<Map<String, Object>> handleNoResource(NoResourceFoundException ex) {
-		return build(HttpStatus.NOT_FOUND, ex.getMessage());
+		return build(HttpStatus.NOT_FOUND, "The requested record was not found.");
 	}
 
 	@ExceptionHandler(DataIntegrityViolationException.class)
 	public ResponseEntity<Map<String, Object>> handleDataIntegrity(DataIntegrityViolationException ex) {
 		String raw = ex.getMostSpecificCause() != null ? ex.getMostSpecificCause().getMessage() : ex.getMessage();
-		String message = "Data constraint violation";
+		String message = "Please check the form and try again.";
 		if (raw != null) {
 			if (raw.toLowerCase().contains("value too long")) {
-				message = "One or more fields exceed the allowed length";
+				message = "One or more fields are longer than allowed.";
 			} else if (raw.toLowerCase().contains("unique") || raw.toLowerCase().contains("duplicate")) {
-				message = "Duplicate value violates a unique constraint";
+				message = "This value is already used. Please enter a different one.";
 			} else if (raw.toLowerCase().contains("not-null") || raw.toLowerCase().contains("null value")) {
-				message = "A required field is missing";
+				message = "A required field is missing.";
 			}
 		}
 		return build(HttpStatus.BAD_REQUEST, message);
@@ -86,7 +94,7 @@ public class ApiExceptionHandler {
 
 	@ExceptionHandler(Exception.class)
 	public ResponseEntity<Map<String, Object>> handleGeneric(Exception ex) {
-		return build(HttpStatus.INTERNAL_SERVER_ERROR, ex.getMessage());
+		return build(HttpStatus.INTERNAL_SERVER_ERROR, "Something went wrong. Please try again.");
 	}
 
 	private ResponseEntity<Map<String, Object>> build(HttpStatus status, String message) {

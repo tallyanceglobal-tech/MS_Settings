@@ -3,9 +3,13 @@ package com.deviris.mssettings.controller;
 import com.deviris.mssettings.entity.CustAccount;
 import com.deviris.mssettings.exception.ApiExceptionHandler;
 import com.deviris.mssettings.exception.ResourceNotFoundException;
+import com.deviris.mssettings.security.AuthTokenService;
 import com.deviris.mssettings.service.CustomerService;
+import com.deviris.mssettings.service.MenuCatalogService;
+import com.deviris.mssettings.service.RoleAccessService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
@@ -17,6 +21,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(CustomerSiteController.class)
+@AutoConfigureMockMvc(addFilters = false)
 @Import(ApiExceptionHandler.class)
 class CustomerSiteControllerTest {
 
@@ -25,6 +30,15 @@ class CustomerSiteControllerTest {
 
 	@MockBean
 	private CustomerService customerService;
+
+	@MockBean
+	private AuthTokenService authTokenService;
+
+	@MockBean
+	private RoleAccessService roleAccessService;
+
+	@MockBean
+	private MenuCatalogService menuCatalogService;
 
 	@Test
 	void getAccountBySiteId_external() throws Exception {

@@ -8,14 +8,9 @@ import org.springframework.stereotype.Component;
 public class UiConfigRedisProperties {
 
 	/**
-	 * If true, load classpath ui-config JSON into Redis when key is missing (startup).
+	 * If true, build UI config JSON from the database into Redis when the key is missing (startup).
 	 */
 	private boolean autoLoad = true;
-
-	/**
-	 * Classpath location of the nested entities JSON.
-	 */
-	private String classpathResource = "ui-config/ui-config-all-entities.json";
 
 	public boolean isAutoLoad() {
 		return autoLoad;
@@ -23,13 +18,5 @@ public class UiConfigRedisProperties {
 
 	public void setAutoLoad(boolean autoLoad) {
 		this.autoLoad = autoLoad;
-	}
-
-	public String getClasspathResource() {
-		return classpathResource;
-	}
-
-	public void setClasspathResource(String classpathResource) {
-		this.classpathResource = classpathResource;
 	}
 }

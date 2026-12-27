@@ -60,7 +60,6 @@ springdoc:
 ui-config:
   redis:
     auto-load: ${UI_CONFIG_REDIS_AUTO_LOAD}
-    classpath-resource: ${UI_CONFIG_CLASSPATH_RESOURCE}
 
 logging:
   level:

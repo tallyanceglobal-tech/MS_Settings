@@ -1,0 +1,553 @@
+package com.deviris.mssettings.service.impl;
+
+import com.deviris.mssettings.entity.CoreUser;
+import com.deviris.mssettings.exception.InvalidRequestException;
+import com.deviris.mssettings.exception.ResourceNotFoundException;
+import com.deviris.mssettings.service.CurrentUserService;
+import com.deviris.mssettings.service.DynamicEntityService;
+import com.deviris.mssettings.service.EntityFieldRules;
+import com.deviris.mssettings.service.EntityFieldValidator;
+import com.deviris.mssettings.service.RoleAccessService;
+import com.deviris.mssettings.service.UiConfigCacheService;
+import com.deviris.mssettings.service.impl.TableSchemaService.ColumnSchema;
+import com.deviris.mssettings.service.impl.TableSchemaService.TableSchema;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
+
+import java.math.BigDecimal;
+import java.sql.Date;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+@Service
+public class DynamicEntityServiceImpl implements DynamicEntityService {
+
+	private final UiConfigCacheService uiConfigCacheService;
+	private final EntityTableResolver entityTableResolver;
+	private final TableSchemaService tableSchemaService;
+	private final RoleAccessService roleAccessService;
+	private final CurrentUserService currentUserService;
+	private final PasswordEncoder passwordEncoder;
+	private final JdbcTemplate jdbcTemplate;
+	private final String publicLoginEntity;
+
+	public DynamicEntityServiceImpl(
+			UiConfigCacheService uiConfigCacheService,
+			EntityTableResolver entityTableResolver,
+			TableSchemaService tableSchemaService,
+			RoleAccessService roleAccessService,
+			CurrentUserService currentUserService,
+			PasswordEncoder passwordEncoder,
+			JdbcTemplate jdbcTemplate,
+			@Value("${auth.public-login-entity:USER_LOGIN}") String publicLoginEntity) {
+		this.uiConfigCacheService = uiConfigCacheService;
+		this.entityTableResolver = entityTableResolver;
+		this.tableSchemaService = tableSchemaService;
+		this.roleAccessService = roleAccessService;
+		this.currentUserService = currentUserService;
+		this.passwordEncoder = passwordEncoder;
+		this.jdbcTemplate = jdbcTemplate;
+		this.publicLoginEntity = publicLoginEntity;
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public List<Map<String, Object>> list(String entityKey) {
+		ResolvedEntity entity = resolve(entityKey, false);
+		String sql = "SELECT " + selectClause(entity) + " FROM " + TableSchemaService.quote(entity.schema.tableName());
+		List<Object> args = new ArrayList<>();
+		sql += tenantWhere(entity, args, false);
+		sql += " ORDER BY " + TableSchemaService.quote(entity.schema.idColumn());
+		return jdbcTemplate.query(sql, (rs, rowNum) -> mapRow(entity, rs), args.toArray());
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public Map<String, Object> getById(String entityKey, String id) {
+		ResolvedEntity entity = resolve(entityKey, false);
+		Object typedId = convertId(entity, id);
+		String sql = "SELECT " + selectClause(entity) + " FROM " + TableSchemaService.quote(entity.schema.tableName())
+				+ " WHERE " + TableSchemaService.quote(entity.schema.idColumn()) + " = ?";
+		List<Object> args = new ArrayList<>();
+		args.add(typedId);
+		sql += tenantWhere(entity, args, true);
+		List<Map<String, Object>> rows = jdbcTemplate.query(sql, (rs, rowNum) -> mapRow(entity, rs), args.toArray());
+		if (rows.isEmpty()) {
+			throw new ResourceNotFoundException("The requested record was not found.");
+		}
+		return rows.get(0);
+	}
+
+	@Override
+	@Transactional
+	public Map<String, Object> create(String entityKey, Map<String, Object> body) {
+		ResolvedEntity entity = resolve(entityKey, true);
+		Map<String, BoundValue> values = bindWritableValues(entity, body, true);
+		applyInsertSystemColumns(entity, values);
+
+		List<String> columns = new ArrayList<>(values.keySet());
+		String sql = "INSERT INTO " + TableSchemaService.quote(entity.schema.tableName())
+				+ " (" + joinQuoted(columns) + ") VALUES (" + placeholders(columns.size()) + ")"
+				+ " RETURNING " + TableSchemaService.quote(entity.schema.idColumn());
+		Object[] args = columns.stream().map(column -> values.get(column).jdbcValue()).toArray();
+		Object newId = jdbcTemplate.queryForObject(sql, Object.class, args);
+		return getById(entityKey, String.valueOf(newId));
+	}
+
+	@Override
+	@Transactional
+	public Map<String, Object> update(String entityKey, String id, Map<String, Object> body) {
+		ResolvedEntity entity = resolve(entityKey, true);
+		getById(entityKey, id);
+		Map<String, BoundValue> values = bindWritableValues(entity, body, false);
+		applyUpdateSystemColumns(entity, values);
+		if (values.isEmpty()) {
+			return getById(entityKey, id);
+		}
+
+		List<String> columns = new ArrayList<>(values.keySet());
+		StringBuilder sql = new StringBuilder("UPDATE ")
+				.append(TableSchemaService.quote(entity.schema.tableName()))
+				.append(" SET ");
+		List<Object> args = new ArrayList<>();
+		for (int i = 0; i < columns.size(); i++) {
+			if (i > 0) {
+				sql.append(", ");
+			}
+			sql.append(TableSchemaService.quote(columns.get(i))).append(" = ?");
+			args.add(values.get(columns.get(i)).jdbcValue());
+		}
+		sql.append(" WHERE ").append(TableSchemaService.quote(entity.schema.idColumn())).append(" = ?");
+		args.add(convertId(entity, id));
+		appendTenantAnd(entity, sql, args);
+		int updated = jdbcTemplate.update(sql.toString(), args.toArray());
+		if (updated == 0) {
+			throw new ResourceNotFoundException("The requested record was not found.");
+		}
+		return getById(entityKey, id);
+	}
+
+	private ResolvedEntity resolve(String entityKey, boolean forWrite) {
+		Map<String, Object> config = loadEntityConfig(entityKey);
+		if (EntityFieldRules.isLoginEntity(config, publicLoginEntity)) {
+			throw new InvalidRequestException("This form cannot be saved from here.");
+		}
+		String tableName = entityTableResolver.resolveTable(config);
+		TableSchema schema = tableSchemaService.load(tableName);
+		List<Map<String, Object>> fields = flattenFields(config);
+		List<TreatableField> treatable = new ArrayList<>();
+		for (Map<String, Object> field : fields) {
+			if (!EntityFieldRules.isTreatable(field)) {
+				continue;
+			}
+			String dbName = EntityFieldRules.asString(field.get("dbName"));
+			if (dbName == null) {
+				continue;
+			}
+			String column;
+			try {
+				column = TableSchemaService.requireIdentifier(dbName, "column");
+			} catch (InvalidRequestException ex) {
+				continue;
+			}
+			if (!schema.hasColumn(column)) {
+				continue;
+			}
+			treatable.add(new TreatableField(field, column, schema.column(column)));
+		}
+		if (forWrite && treatable.isEmpty()) {
+			throw new InvalidRequestException("This form cannot be saved right now.");
+		}
+		return new ResolvedEntity(config, schema, fields, treatable);
+	}
+
+	@SuppressWarnings("unchecked")
+	private Map<String, Object> loadEntityConfig(String entityKey) {
+		if (!StringUtils.hasText(entityKey)) {
+			throw new InvalidRequestException("Please choose a form and try again.");
+		}
+		String key = entityKey.trim();
+		Object config;
+		if (key.matches("^[0-9]+$")) {
+			config = uiConfigCacheService.getUiConfig(Long.parseLong(key), null);
+		} else {
+			config = uiConfigCacheService.getUiConfig(null, key);
+		}
+		if (!(config instanceof Map<?, ?> map)) {
+			throw new ResourceNotFoundException("This form is not available right now.");
+		}
+		return (Map<String, Object>) map;
+	}
+
+	@SuppressWarnings("unchecked")
+	private List<Map<String, Object>> flattenFields(Map<String, Object> config) {
+		List<Map<String, Object>> fields = new ArrayList<>();
+		Object tabsObj = config.get("tabs");
+		if (!(tabsObj instanceof List<?> tabs)) {
+			return fields;
+		}
+		for (Object tabObj : tabs) {
+			if (!(tabObj instanceof Map<?, ?> tab)) {
+				continue;
+			}
+			Object fieldsObj = tab.get("fields");
+			if (!(fieldsObj instanceof List<?> tabFields)) {
+				continue;
+			}
+			for (Object fieldObj : tabFields) {
+				if (fieldObj instanceof Map<?, ?> field) {
+					fields.add((Map<String, Object>) field);
+				}
+			}
+		}
+		return fields;
+	}
+
+	private Map<String, BoundValue> bindWritableValues(ResolvedEntity entity, Map<String, Object> body, boolean create) {
+		Map<String, Object> request = body == null ? Map.of() : body;
+		Map<String, BoundValue> values = new LinkedHashMap<>();
+		String idColumn = entity.schema.idColumn();
+
+		for (TreatableField field : entity.treatable) {
+			if (field.column.equals(idColumn) || field.schema.identity()) {
+				continue;
+			}
+			boolean present = containsKey(request, field);
+			Object raw = present ? lookupValue(request, field) : null;
+			boolean blank = EntityFieldValidator.isBlank(raw);
+
+			EntityFieldValidator.validate(field.config, raw, create, present, label(field), field.schema.maxLength());
+
+			if (!create && !present) {
+				continue;
+			}
+			if (!present || blank) {
+				continue;
+			}
+
+			Object converted = convertAndValidate(field, raw);
+			if (EntityFieldRules.isPassword(field.config) && converted instanceof String password) {
+				converted = passwordEncoder.encode(password);
+			}
+			values.put(field.column, new BoundValue(converted));
+		}
+		return values;
+	}
+
+	private Object convertAndValidate(TreatableField field, Object raw) {
+		String label = label(field);
+		String dataType = normalizeDataType(field);
+		Integer maxLength = maxLength(field);
+
+		if (raw instanceof Map || raw instanceof List) {
+			throw new InvalidRequestException(label + " has an invalid value.");
+		}
+
+		return switch (dataType) {
+			case "number" -> convertNumber(label, raw, maxLength);
+			case "boolean" -> convertBoolean(label, raw);
+			case "date" -> convertDate(label, raw, field.schema);
+			default -> convertString(field, label, raw, maxLength);
+		};
+	}
+
+	private Object convertNumber(String label, Object raw, Integer maxLength) {
+		String text = String.valueOf(raw).trim();
+		if (maxLength != null && text.replace("-", "").replace(".", "").length() > maxLength) {
+			throw new InvalidRequestException(label + " cannot be longer than " + maxLength + " digits.");
+		}
+		try {
+			if (raw instanceof Number number) {
+				return number;
+			}
+			if (text.contains(".")) {
+				return new BigDecimal(text);
+			}
+			return Long.parseLong(text);
+		} catch (NumberFormatException ex) {
+			throw new InvalidRequestException(label + " must be a number.");
+		}
+	}
+
+	private Object convertBoolean(String label, Object raw) {
+		if (raw instanceof Boolean bool) {
+			return bool;
+		}
+		String text = String.valueOf(raw).trim().toLowerCase(Locale.ROOT);
+		return switch (text) {
+			case "true", "y", "yes", "1", "t" -> true;
+			case "false", "n", "no", "0", "f" -> false;
+			default -> throw new InvalidRequestException(label + " must be Yes or No.");
+		};
+	}
+
+	private Object convertDate(String label, Object raw, ColumnSchema column) {
+		String text = String.valueOf(raw).trim();
+		try {
+			boolean timestamp = column.dataType() != null
+					&& column.dataType().toLowerCase(Locale.ROOT).contains("timestamp");
+			if (text.length() <= 10) {
+				LocalDate date = LocalDate.parse(text);
+				return timestamp ? Timestamp.valueOf(date.atStartOfDay()) : Date.valueOf(date);
+			}
+			LocalDateTime dateTime = parseDateTime(text);
+			return timestamp ? Timestamp.valueOf(dateTime) : Date.valueOf(dateTime.toLocalDate());
+		} catch (DateTimeParseException | IllegalArgumentException ex) {
+			throw new InvalidRequestException(label + " must be a valid date.");
+		}
+	}
+
+	private LocalDateTime parseDateTime(String text) {
+		String normalized = text.replace(" ", "T");
+		try {
+			return LocalDateTime.parse(normalized);
+		} catch (DateTimeParseException ignored) {
+			// try offset and instant forms returned by the read API
+		}
+		try {
+			return OffsetDateTime.parse(normalized).toLocalDateTime();
+		} catch (DateTimeParseException ignored) {
+			return LocalDateTime.ofInstant(Instant.parse(normalized), ZoneOffset.UTC);
+		}
+	}
+
+	private Object convertString(TreatableField field, String label, Object raw, Integer maxLength) {
+		String text = String.valueOf(raw);
+		if (maxLength != null && text.length() > maxLength) {
+			throw new InvalidRequestException(label + " cannot be longer than " + maxLength + " characters.");
+		}
+		return text.trim();
+	}
+
+	private Integer maxLength(TreatableField field) {
+		EntityFieldRules.SizeLimit size = EntityFieldRules.parseFieldSize(field.config.get("fieldSize"));
+		if (size.max() != null) {
+			return size.max();
+		}
+		return field.schema.maxLength();
+	}
+
+	private String normalizeDataType(TreatableField field) {
+		String configured = EntityFieldRules.asString(field.config.get("dataType"));
+		String fieldType = EntityFieldRules.asString(field.config.get("fieldType"));
+		if (fieldType != null) {
+			String type = fieldType.toUpperCase(Locale.ROOT);
+			if ("CHECKBOX".equals(type)) {
+				return "boolean";
+			}
+			if ("DATE".equals(type)) {
+				return "date";
+			}
+			if ("NUMERIC_TEXT_BOX".equals(type) || "NUMBER".equals(type)) {
+				return "number";
+			}
+		}
+		if (configured != null) {
+			String type = configured.toLowerCase(Locale.ROOT);
+			if (type.contains("bool")) {
+				return "boolean";
+			}
+			if (type.contains("date") || type.contains("time")) {
+				return "date";
+			}
+			if (type.contains("num") || type.contains("int") || type.contains("decimal") || type.contains("long")) {
+				return "number";
+			}
+		}
+		String dbType = field.schema.dataType() == null ? "" : field.schema.dataType().toLowerCase(Locale.ROOT);
+		if (dbType.contains("bool")) {
+			return "boolean";
+		}
+		if (dbType.contains("date") || dbType.contains("time")) {
+			return "date";
+		}
+		if (dbType.contains("int") || dbType.contains("numeric") || dbType.contains("decimal")
+				|| dbType.contains("double") || dbType.contains("real")) {
+			return "number";
+		}
+		return "string";
+	}
+
+	private void applyInsertSystemColumns(ResolvedEntity entity, Map<String, BoundValue> values) {
+		CoreUser user = currentUserService.requireCurrentUser();
+		Long tenantId = roleAccessService.resolveTenantIdForCurrentUser();
+		LocalDateTime now = LocalDateTime.now();
+
+		putIfColumnPresent(entity, values, "tenant_id", tenantId);
+		putAuditUser(entity, values, "created_by", user);
+		putAuditUser(entity, values, "last_updated_by", user);
+		putIfColumnPresent(entity, values, "creation_date", Timestamp.valueOf(now));
+		putIfColumnPresent(entity, values, "last_update_date", Timestamp.valueOf(now));
+		putIfColumnPresent(entity, values, "last_updated_date", Timestamp.valueOf(now));
+	}
+
+	private void applyUpdateSystemColumns(ResolvedEntity entity, Map<String, BoundValue> values) {
+		CoreUser user = currentUserService.requireCurrentUser();
+		LocalDateTime now = LocalDateTime.now();
+		putAuditUser(entity, values, "last_updated_by", user);
+		putIfColumnPresent(entity, values, "last_update_date", Timestamp.valueOf(now));
+		putIfColumnPresent(entity, values, "last_updated_date", Timestamp.valueOf(now));
+	}
+
+	private void putAuditUser(ResolvedEntity entity, Map<String, BoundValue> values, String column, CoreUser user) {
+		if (!entity.schema.hasColumn(column) || values.containsKey(column) || isTreatableColumn(entity, column)) {
+			return;
+		}
+		ColumnSchema schema = entity.schema.column(column);
+		String dbType = schema.dataType() == null ? "" : schema.dataType().toLowerCase(Locale.ROOT);
+		if (dbType.contains("char") || dbType.contains("text")) {
+			values.put(column, new BoundValue(user.getUsername()));
+		} else {
+			values.put(column, new BoundValue(user.getUserId()));
+		}
+	}
+
+	private void putIfColumnPresent(ResolvedEntity entity, Map<String, BoundValue> values, String column, Object value) {
+		if (!entity.schema.hasColumn(column) || values.containsKey(column) || isTreatableColumn(entity, column)) {
+			return;
+		}
+		values.put(column, new BoundValue(value));
+	}
+
+	private boolean isTreatableColumn(ResolvedEntity entity, String column) {
+		return entity.treatable.stream().anyMatch(field -> field.column.equals(column));
+	}
+
+	private String selectClause(ResolvedEntity entity) {
+		List<String> columns = new ArrayList<>();
+		columns.add(entity.schema.idColumn());
+		for (TreatableField field : entity.treatable) {
+			if (!columns.contains(field.column) && !EntityFieldRules.isPassword(field.config)) {
+				columns.add(field.column);
+			}
+		}
+		return joinQuoted(columns);
+	}
+
+	private Map<String, Object> mapRow(ResolvedEntity entity, java.sql.ResultSet rs) throws java.sql.SQLException {
+		Map<String, Object> row = new LinkedHashMap<>();
+		String idColumn = entity.schema.idColumn();
+		Object idValue = rs.getObject(idColumn);
+		row.put(idJavaName(entity), idValue);
+		row.put("id", idValue);
+		for (TreatableField field : entity.treatable) {
+			if (EntityFieldRules.isPassword(field.config)) {
+				continue;
+			}
+			String javaName = EntityFieldRules.asString(field.config.get("javaName"));
+			if (javaName == null) {
+				javaName = field.column;
+			}
+			row.put(javaName, rs.getObject(field.column));
+		}
+		return row;
+	}
+
+	private String idJavaName(ResolvedEntity entity) {
+		String idColumn = entity.schema.idColumn();
+		for (Map<String, Object> field : entity.fields) {
+			String dbName = EntityFieldRules.asString(field.get("dbName"));
+			if (dbName != null && idColumn.equalsIgnoreCase(dbName)) {
+				String javaName = EntityFieldRules.asString(field.get("javaName"));
+				if (javaName != null) {
+					return javaName;
+				}
+			}
+		}
+		return "id";
+	}
+
+	private String tenantWhere(ResolvedEntity entity, List<Object> args, boolean alreadyHasWhere) {
+		if (!entity.schema.hasColumn("tenant_id")) {
+			return "";
+		}
+		Long tenantId = roleAccessService.resolveTenantIdForCurrentUser();
+		args.add(tenantId);
+		return (alreadyHasWhere ? " AND " : " WHERE ") + TableSchemaService.quote("tenant_id") + " = ?";
+	}
+
+	private void appendTenantAnd(ResolvedEntity entity, StringBuilder sql, List<Object> args) {
+		if (!entity.schema.hasColumn("tenant_id")) {
+			return;
+		}
+		sql.append(" AND ").append(TableSchemaService.quote("tenant_id")).append(" = ?");
+		args.add(roleAccessService.resolveTenantIdForCurrentUser());
+	}
+
+	private Object convertId(ResolvedEntity entity, String id) {
+		if (!StringUtils.hasText(id)) {
+			throw new InvalidRequestException("Please select a record and try again.");
+		}
+		ColumnSchema column = entity.schema.column(entity.schema.idColumn());
+		String dbType = column == null || column.dataType() == null ? "" : column.dataType().toLowerCase(Locale.ROOT);
+		if (dbType.contains("int") || dbType.contains("numeric")) {
+			try {
+				return Long.parseLong(id.trim());
+			} catch (NumberFormatException ex) {
+				throw new InvalidRequestException("Please select a valid record and try again.");
+			}
+		}
+		return id.trim();
+	}
+
+	private boolean containsKey(Map<String, Object> request, TreatableField field) {
+		String javaName = EntityFieldRules.asString(field.config.get("javaName"));
+		return (javaName != null && request.containsKey(javaName)) || request.containsKey(field.column);
+	}
+
+	private Object lookupValue(Map<String, Object> request, TreatableField field) {
+		String javaName = EntityFieldRules.asString(field.config.get("javaName"));
+		if (javaName != null && request.containsKey(javaName)) {
+			return request.get(javaName);
+		}
+		return request.get(field.column);
+	}
+
+	private static String label(TreatableField field) {
+		String prompt = EntityFieldRules.asString(field.config.get("prompt"));
+		if (prompt != null) {
+			return prompt;
+		}
+		String javaName = EntityFieldRules.asString(field.config.get("javaName"));
+		return javaName == null ? field.column : javaName;
+	}
+
+	private static String joinQuoted(List<String> columns) {
+		List<String> quoted = new ArrayList<>();
+		for (String column : columns) {
+			quoted.add(TableSchemaService.quote(column));
+		}
+		return String.join(", ", quoted);
+	}
+
+	private static String placeholders(int count) {
+		return String.join(", ", java.util.Collections.nCopies(count, "?"));
+	}
+
+	private record TreatableField(Map<String, Object> config, String column, ColumnSchema schema) {
+	}
+
+	private record BoundValue(Object jdbcValue) {
+	}
+
+	private record ResolvedEntity(
+			Map<String, Object> config,
+			TableSchema schema,
+			List<Map<String, Object>> fields,
+			List<TreatableField> treatable) {
+	}
+}

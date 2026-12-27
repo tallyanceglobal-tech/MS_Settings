@@ -4,10 +4,10 @@ import com.deviris.mssettings.service.UiConfigCacheService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -19,33 +19,43 @@ import java.util.Map;
 		"/api/internal/v1/ui-config",
 		"/api/external/v1/ui-config"
 })
-@Tag(name = "UI Config", description = "Cached UI config (tabs → fields) from Redis")
+@Tag(name = "UI Config", description = "DB-backed UI config (tabs → fields) cached in Redis")
 public class UiConfigController {
 
-	@Autowired
-	private UiConfigCacheService uiConfigCacheService;
+	private final UiConfigCacheService uiConfigCacheService;
+
+	public UiConfigController(UiConfigCacheService uiConfigCacheService) {
+		this.uiConfigCacheService = uiConfigCacheService;
+	}
 
 	@GetMapping
-	@Operation(summary = "Get UI config from Redis. Optional query params: entityId, entityName. "
-			+ "No params = all entities; with params = matching entity.")
+	@Operation(summary = "Get UI config from Redis. On cache miss, load ui_config tables, store Redis, then return. "
+			+ "Optional query params: entityId, entityName. No params = all entities; with params = matching entity.")
 	public ResponseEntity<Object> getUiConfig(
-			@Parameter(description = "configEntityId (e.g. 394)")
+			@Parameter(description = "configEntityId (e.g. 5)")
 			@RequestParam(required = false) Long entityId,
-			@Parameter(description = "entityName (e.g. SERVICE_HEADER_ALL)")
+			@Parameter(description = "entityName (e.g. USER_LOGIN)")
 			@RequestParam(required = false) String entityName) {
 		return ResponseEntity.ok(uiConfigCacheService.getUiConfig(entityId, entityName));
 	}
 
+	@PutMapping
+	@Operation(summary = "Rebuild UI config JSON from ui_config tables and replace Redis key ui-config:all.")
+	public ResponseEntity<Map<String, Object>> refresh() {
+		return ResponseEntity.ok(refreshResponse());
+	}
+
 	@PostMapping("/reload")
-	@Operation(summary = "Load packaged ui-config JSON into Redis key ui-config:all (local and server).")
-	public ResponseEntity<Map<String, Object>> reload(
-			@Parameter(description = "Overwrite existing Redis value. Default true.")
-			@RequestParam(defaultValue = "true") boolean overwrite) {
-		boolean written = uiConfigCacheService.loadFromClasspath(overwrite);
-		return ResponseEntity.ok(Map.of(
+	@Operation(summary = "Rebuild UI config JSON from the database and replace Redis key ui-config:all.")
+	public ResponseEntity<Map<String, Object>> reload() {
+		return ResponseEntity.ok(refreshResponse());
+	}
+
+	private Map<String, Object> refreshResponse() {
+		boolean written = uiConfigCacheService.refreshFromDatabase();
+		return Map.of(
 				"key", "ui-config:all",
 				"written", written,
-				"overwrite", overwrite));
+				"source", "database");
 	}
 }
-
