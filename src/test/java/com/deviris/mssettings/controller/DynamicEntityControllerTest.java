@@ -21,6 +21,7 @@ import java.util.Map;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -53,11 +54,45 @@ class DynamicEntityControllerTest {
 
 	@Test
 	void list_returnsRecords() throws Exception {
-		when(dynamicEntityService.list("5")).thenReturn(List.of(Map.of("userId", 3, "username", "sam")));
+		when(dynamicEntityService.list(eq("5"), isNull())).thenReturn(List.of(Map.of("userId", 3, "username", "sam")));
 
 		mockMvc.perform(get("/api/external/v1/entities/5"))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$[0].username").value("sam"));
+	}
+
+	@Test
+	void list_withFields_returnsProjectedRecords() throws Exception {
+		when(dynamicEntityService.list("5", "username,email"))
+				.thenReturn(List.of(Map.of("username", "sam", "email", "sam@example.com")));
+
+		mockMvc.perform(get("/api/external/v1/entities/5").param("fields", "username,email"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$[0].username").value("sam"))
+				.andExpect(jsonPath("$[0].email").value("sam@example.com"))
+				.andExpect(jsonPath("$[0].userId").doesNotExist());
+	}
+
+	@Test
+	void getById_withFields_returnsProjectedRecord() throws Exception {
+		when(dynamicEntityService.getById("5", "3", "username,email"))
+				.thenReturn(Map.of("username", "sam", "email", "sam@example.com"));
+
+		mockMvc.perform(get("/api/external/v1/entities/5/3").param("fields", "username,email"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.username").value("sam"))
+				.andExpect(jsonPath("$.email").value("sam@example.com"))
+				.andExpect(jsonPath("$.fullname").doesNotExist());
+	}
+
+	@Test
+	void list_unknownField_returns400() throws Exception {
+		when(dynamicEntityService.list("5", "notAField"))
+				.thenThrow(new InvalidRequestException("The field 'notAField' is not available."));
+
+		mockMvc.perform(get("/api/external/v1/entities/5").param("fields", "notAField"))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.message").value("The field 'notAField' is not available."));
 	}
 
 	@Test

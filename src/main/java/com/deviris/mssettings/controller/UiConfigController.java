@@ -1,5 +1,6 @@
 package com.deviris.mssettings.controller;
 
+import com.deviris.mssettings.service.ResponseFieldFilter;
 import com.deviris.mssettings.service.UiConfigCacheService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -23,20 +24,25 @@ import java.util.Map;
 public class UiConfigController {
 
 	private final UiConfigCacheService uiConfigCacheService;
+	private final ResponseFieldFilter responseFieldFilter;
 
-	public UiConfigController(UiConfigCacheService uiConfigCacheService) {
+	public UiConfigController(UiConfigCacheService uiConfigCacheService, ResponseFieldFilter responseFieldFilter) {
 		this.uiConfigCacheService = uiConfigCacheService;
+		this.responseFieldFilter = responseFieldFilter;
 	}
 
 	@GetMapping
 	@Operation(summary = "Get UI config from Redis. On cache miss, load ui_config tables, store Redis, then return. "
-			+ "Optional query params: entityId, entityName. No params = all entities; with params = matching entity.")
+			+ "Optional query params: entityId, entityName. No params = all entities; with params = matching entity. "
+			+ "Optional fields= keeps only those top-level keys.")
 	public ResponseEntity<Object> getUiConfig(
 			@Parameter(description = "configEntityId (e.g. 5)")
 			@RequestParam(required = false) Long entityId,
 			@Parameter(description = "entityName (e.g. USER_LOGIN)")
-			@RequestParam(required = false) String entityName) {
-		return ResponseEntity.ok(uiConfigCacheService.getUiConfig(entityId, entityName));
+			@RequestParam(required = false) String entityName,
+			@Parameter(description = "Comma-separated top-level keys to include, e.g. configEntityId,entityName,tabs")
+			@RequestParam(required = false) String fields) {
+		return ResponseEntity.ok(responseFieldFilter.apply(uiConfigCacheService.getUiConfig(entityId, entityName), fields));
 	}
 
 	@PutMapping

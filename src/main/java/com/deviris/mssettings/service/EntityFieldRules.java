@@ -55,6 +55,24 @@ public final class EntityFieldRules {
 		return containsPassword(javaName) || containsPassword(dbName);
 	}
 
+	public static boolean isSecret(Map<String, Object> field) {
+		if (field == null) {
+			return false;
+		}
+		if (isPassword(field)) {
+			return true;
+		}
+		return isSecretName(asString(field.get("javaName"))) || isSecretName(asString(field.get("dbName")));
+	}
+
+	public static boolean isSecretName(String name) {
+		if (name == null) {
+			return false;
+		}
+		String normalized = name.toLowerCase(Locale.ROOT).replace("_", "");
+		return normalized.contains("password") || normalized.contains("twofactorsecret");
+	}
+
 	public static boolean isEmail(Map<String, Object> field) {
 		String fieldType = asString(field.get("fieldType"));
 		if (fieldType != null && "EMAIL".equalsIgnoreCase(fieldType.trim())) {

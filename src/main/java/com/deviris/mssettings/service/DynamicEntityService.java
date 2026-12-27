@@ -5,9 +5,9 @@ import java.util.Map;
 
 public interface DynamicEntityService {
 
-	List<Map<String, Object>> list(String entityKey);
+	List<Map<String, Object>> list(String entityKey, String fields);
 
-	Map<String, Object> getById(String entityKey, String id);
+	Map<String, Object> getById(String entityKey, String id, String fields);
 
 	Map<String, Object> create(String entityKey, Map<String, Object> body);
 

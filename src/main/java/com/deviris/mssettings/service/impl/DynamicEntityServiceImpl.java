@@ -7,6 +7,7 @@ import com.deviris.mssettings.service.CurrentUserService;
 import com.deviris.mssettings.service.DynamicEntityService;
 import com.deviris.mssettings.service.EntityFieldRules;
 import com.deviris.mssettings.service.EntityFieldValidator;
+import com.deviris.mssettings.service.ResponseFieldFilter;
 import com.deviris.mssettings.service.RoleAccessService;
 import com.deviris.mssettings.service.UiConfigCacheService;
 import com.deviris.mssettings.service.impl.TableSchemaService.ColumnSchema;
@@ -29,9 +30,11 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 @Service
 public class DynamicEntityServiceImpl implements DynamicEntityService {
@@ -43,6 +46,7 @@ public class DynamicEntityServiceImpl implements DynamicEntityService {
 	private final CurrentUserService currentUserService;
 	private final PasswordEncoder passwordEncoder;
 	private final JdbcTemplate jdbcTemplate;
+	private final ResponseFieldFilter responseFieldFilter;
 	private final String publicLoginEntity;
 
 	public DynamicEntityServiceImpl(
@@ -53,6 +57,7 @@ public class DynamicEntityServiceImpl implements DynamicEntityService {
 			CurrentUserService currentUserService,
 			PasswordEncoder passwordEncoder,
 			JdbcTemplate jdbcTemplate,
+			ResponseFieldFilter responseFieldFilter,
 			@Value("${auth.public-login-entity:USER_LOGIN}") String publicLoginEntity) {
 		this.uiConfigCacheService = uiConfigCacheService;
 		this.entityTableResolver = entityTableResolver;
@@ -61,24 +66,27 @@ public class DynamicEntityServiceImpl implements DynamicEntityService {
 		this.currentUserService = currentUserService;
 		this.passwordEncoder = passwordEncoder;
 		this.jdbcTemplate = jdbcTemplate;
+		this.responseFieldFilter = responseFieldFilter;
 		this.publicLoginEntity = publicLoginEntity;
 	}
 
 	@Override
 	@Transactional(readOnly = true)
-	public List<Map<String, Object>> list(String entityKey) {
+	public List<Map<String, Object>> list(String entityKey, String fields) {
 		ResolvedEntity entity = resolve(entityKey, false);
+		List<String> requested = requestedFields(entity, fields);
 		String sql = "SELECT " + selectClause(entity) + " FROM " + TableSchemaService.quote(entity.schema.tableName());
 		List<Object> args = new ArrayList<>();
 		sql += tenantWhere(entity, args, false);
 		sql += " ORDER BY " + TableSchemaService.quote(entity.schema.idColumn());
-		return jdbcTemplate.query(sql, (rs, rowNum) -> mapRow(entity, rs), args.toArray());
+		return jdbcTemplate.query(sql, (rs, rowNum) -> projectRow(entity, mapRow(entity, rs), requested), args.toArray());
 	}
 
 	@Override
 	@Transactional(readOnly = true)
-	public Map<String, Object> getById(String entityKey, String id) {
+	public Map<String, Object> getById(String entityKey, String id, String fields) {
 		ResolvedEntity entity = resolve(entityKey, false);
+		List<String> requested = requestedFields(entity, fields);
 		Object typedId = convertId(entity, id);
 		String sql = "SELECT " + selectClause(entity) + " FROM " + TableSchemaService.quote(entity.schema.tableName())
 				+ " WHERE " + TableSchemaService.quote(entity.schema.idColumn()) + " = ?";
@@ -89,7 +97,11 @@ public class DynamicEntityServiceImpl implements DynamicEntityService {
 		if (rows.isEmpty()) {
 			throw new ResourceNotFoundException("The requested record was not found.");
 		}
-		return rows.get(0);
+		return projectRow(entity, rows.get(0), requested);
+	}
+
+	private Map<String, Object> getById(String entityKey, String id) {
+		return getById(entityKey, id, null);
 	}
 
 	@Override
@@ -431,7 +443,7 @@ public class DynamicEntityServiceImpl implements DynamicEntityService {
 		List<String> columns = new ArrayList<>();
 		columns.add(entity.schema.idColumn());
 		for (TreatableField field : entity.treatable) {
-			if (!columns.contains(field.column) && !EntityFieldRules.isPassword(field.config)) {
+			if (!columns.contains(field.column) && !EntityFieldRules.isSecret(field.config)) {
 				columns.add(field.column);
 			}
 		}
@@ -445,7 +457,7 @@ public class DynamicEntityServiceImpl implements DynamicEntityService {
 		row.put(idJavaName(entity), idValue);
 		row.put("id", idValue);
 		for (TreatableField field : entity.treatable) {
-			if (EntityFieldRules.isPassword(field.config)) {
+			if (EntityFieldRules.isSecret(field.config)) {
 				continue;
 			}
 			String javaName = EntityFieldRules.asString(field.config.get("javaName"));
@@ -455,6 +467,53 @@ public class DynamicEntityServiceImpl implements DynamicEntityService {
 			row.put(javaName, rs.getObject(field.column));
 		}
 		return row;
+	}
+
+	private List<String> requestedFields(ResolvedEntity entity, String fields) {
+		List<String> requested = responseFieldFilter.parse(fields);
+		if (requested.isEmpty()) {
+			return requested;
+		}
+		responseFieldFilter.validateKnown(requested, knownFieldNames(entity));
+		return requested;
+	}
+
+	private Map<String, Object> projectRow(ResolvedEntity entity, Map<String, Object> row, List<String> requested) {
+		if (requested == null || requested.isEmpty()) {
+			return row;
+		}
+		Map<String, Object> projected = responseFieldFilter.project(row, requested);
+		projected.entrySet().removeIf(entry -> !isReturnableResponseKey(entity, entry.getKey()));
+		return projected;
+	}
+
+	private boolean isReturnableResponseKey(ResolvedEntity entity, String key) {
+		if (key == null || EntityFieldRules.isSecretName(key)) {
+			return false;
+		}
+		if ("id".equalsIgnoreCase(key)) {
+			return true;
+		}
+		for (Map<String, Object> field : entity.fields) {
+			String javaName = EntityFieldRules.asString(field.get("javaName"));
+			if (javaName != null && javaName.equalsIgnoreCase(key)) {
+				return EntityFieldRules.isTreatable(field) && !EntityFieldRules.isSecret(field);
+			}
+		}
+		return true;
+	}
+
+	private Set<String> knownFieldNames(ResolvedEntity entity) {
+		Set<String> names = new LinkedHashSet<>();
+		names.add("id");
+		names.add(idJavaName(entity));
+		for (Map<String, Object> field : entity.fields) {
+			String javaName = EntityFieldRules.asString(field.get("javaName"));
+			if (javaName != null) {
+				names.add(javaName);
+			}
+		}
+		return names;
 	}
 
 	private String idJavaName(ResolvedEntity entity) {

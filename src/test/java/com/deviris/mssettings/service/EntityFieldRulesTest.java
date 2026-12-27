@@ -67,4 +67,12 @@ class EntityFieldRulesTest {
 		assertThat(EntityFieldRules.parseFieldSize("8-20").min()).isEqualTo(8);
 		assertThat(EntityFieldRules.parseFieldSize("8-20").max()).isEqualTo(20);
 	}
+
+	@Test
+	void passwordAndTwoFactorSecretAreSecrets() {
+		assertThat(EntityFieldRules.isSecret(Map.of("javaName", "password", "fieldType", "PASSWORD"))).isTrue();
+		assertThat(EntityFieldRules.isSecretName("twoFactorSecret")).isTrue();
+		assertThat(EntityFieldRules.isSecretName("two_factor_secret")).isTrue();
+		assertThat(EntityFieldRules.isSecretName("username")).isFalse();
+	}
 }

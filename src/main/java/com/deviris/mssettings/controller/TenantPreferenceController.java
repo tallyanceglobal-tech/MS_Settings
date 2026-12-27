@@ -2,6 +2,7 @@ package com.deviris.mssettings.controller;
 
 import com.deviris.mssettings.entity.TenantPreference;
 import com.deviris.mssettings.exception.ForbiddenException;
+import com.deviris.mssettings.service.ResponseFieldFilter;
 import com.deviris.mssettings.service.RoleAccessService;
 import com.deviris.mssettings.service.TenantPreferenceService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -29,31 +30,50 @@ public class TenantPreferenceController {
 	@Autowired
 	private RoleAccessService roleAccessService;
 
+	@Autowired
+	private ResponseFieldFilter responseFieldFilter;
+
 	@GetMapping
-	@Operation(summary = "Get tenant preference for the signed-in user. Optional tenantId must match that tenant.")
-	public ResponseEntity<TenantPreference> get(
+	@Operation(summary = "Get tenant preference for the signed-in user. Optional tenantId must match that tenant. Optional fields= keeps only those keys.")
+	public ResponseEntity<?> get(
 			@Parameter(description = "Optional tenant id. Must match the signed-in user's tenant.")
-			@RequestParam(required = false) Long tenantId) {
+			@RequestParam(required = false) Long tenantId,
+			@Parameter(description = "Comma-separated fields to include, e.g. tenantId,tenantName,appUrl")
+			@RequestParam(required = false) String fields) {
 		Long currentTenantId = roleAccessService.resolveTenantIdForCurrentUser();
 		if (tenantId != null && !tenantId.equals(currentTenantId)) {
 			throw new ForbiddenException("You can only access the signed-in user's tenant.");
 		}
-		return ResponseEntity.ok(tenantPreferenceService.getByTenantId(currentTenantId));
+		return tenantResponse(tenantPreferenceService.getByTenantId(currentTenantId), fields);
 	}
 
 	@GetMapping("/current")
-	@Operation(summary = "Get tenant preference for the signed-in user's tenant")
-	public ResponseEntity<TenantPreference> current() {
-		return ResponseEntity.ok(tenantPreferenceService.getByTenantId(roleAccessService.resolveTenantIdForCurrentUser()));
+	@Operation(summary = "Get tenant preference for the signed-in user's tenant. Optional fields= keeps only those keys.")
+	public ResponseEntity<?> current(
+			@Parameter(description = "Comma-separated fields to include, e.g. tenantId,tenantName,appUrl")
+			@RequestParam(required = false) String fields) {
+		return tenantResponse(
+				tenantPreferenceService.getByTenantId(roleAccessService.resolveTenantIdForCurrentUser()),
+				fields);
 	}
 
 	@GetMapping("/{tenantId}")
-	@Operation(summary = "Get tenant preference by tenantId when it matches the signed-in user's tenant")
-	public ResponseEntity<TenantPreference> getById(@PathVariable Long tenantId) {
+	@Operation(summary = "Get tenant preference by tenantId when it matches the signed-in user's tenant. Optional fields= keeps only those keys.")
+	public ResponseEntity<?> getById(
+			@PathVariable Long tenantId,
+			@Parameter(description = "Comma-separated fields to include, e.g. tenantId,tenantName,appUrl")
+			@RequestParam(required = false) String fields) {
 		Long currentTenantId = roleAccessService.resolveTenantIdForCurrentUser();
 		if (!tenantId.equals(currentTenantId)) {
 			throw new ForbiddenException("You can only access the signed-in user's tenant.");
 		}
-		return ResponseEntity.ok(tenantPreferenceService.getByTenantId(tenantId));
+		return tenantResponse(tenantPreferenceService.getByTenantId(tenantId), fields);
+	}
+
+	private ResponseEntity<?> tenantResponse(TenantPreference preference, String fields) {
+		if (!responseFieldFilter.isRequested(fields)) {
+			return ResponseEntity.ok(preference);
+		}
+		return ResponseEntity.ok(responseFieldFilter.apply(preference, fields));
 	}
 }

@@ -5,6 +5,7 @@ import com.deviris.mssettings.exception.ApiExceptionHandler;
 import com.deviris.mssettings.exception.ResourceNotFoundException;
 import com.deviris.mssettings.security.AuthTokenService;
 import com.deviris.mssettings.service.MenuCatalogService;
+import com.deviris.mssettings.service.ResponseFieldFilter;
 import com.deviris.mssettings.service.RoleAccessService;
 import com.deviris.mssettings.service.TenantPreferenceService;
 import org.junit.jupiter.api.BeforeEach;
@@ -23,7 +24,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @WebMvcTest(TenantPreferenceController.class)
 @AutoConfigureMockMvc(addFilters = false)
-@Import(ApiExceptionHandler.class)
+@Import({ ApiExceptionHandler.class, ResponseFieldFilter.class })
 class TenantPreferenceControllerTest {
 
 	@Autowired
@@ -81,6 +82,17 @@ class TenantPreferenceControllerTest {
 		mockMvc.perform(get("/api/internal/v1/tenant-preferences/99"))
 				.andExpect(status().isForbidden())
 				.andExpect(jsonPath("$.message").value("You can only access the signed-in user's tenant."));
+	}
+
+	@Test
+	void get_withFields_returnsOnlyRequestedKeys() throws Exception {
+		when(tenantPreferenceService.getByTenantId(200L)).thenReturn(sample(200L));
+
+		mockMvc.perform(get("/api/external/v1/tenant-preferences").param("fields", "tenantId,appUrl"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.tenantId").value(200))
+				.andExpect(jsonPath("$.appUrl").value("dev.tallyance.com"))
+				.andExpect(jsonPath("$.conversionType").doesNotExist());
 	}
 
 	@Test

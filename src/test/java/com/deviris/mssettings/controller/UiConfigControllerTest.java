@@ -3,6 +3,7 @@ package com.deviris.mssettings.controller;
 import com.deviris.mssettings.exception.ApiExceptionHandler;
 import com.deviris.mssettings.security.AuthTokenService;
 import com.deviris.mssettings.service.MenuCatalogService;
+import com.deviris.mssettings.service.ResponseFieldFilter;
 import com.deviris.mssettings.service.RoleAccessService;
 import com.deviris.mssettings.service.UiConfigCacheService;
 import org.junit.jupiter.api.Test;
@@ -25,7 +26,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @WebMvcTest(UiConfigController.class)
 @AutoConfigureMockMvc(addFilters = false)
-@Import(ApiExceptionHandler.class)
+@Import({ ApiExceptionHandler.class, ResponseFieldFilter.class })
 class UiConfigControllerTest {
 
 	@Autowired
@@ -53,6 +54,20 @@ class UiConfigControllerTest {
 		mockMvc.perform(get("/api/external/v1/ui-config"))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$[0].name").value("User"));
+	}
+
+	@Test
+	void getUiConfig_withFields_returnsOnlyRequestedKeys() throws Exception {
+		when(uiConfigCacheService.getUiConfig(null, null)).thenReturn(List.of(Map.of(
+				"configEntityId", 5,
+				"name", "User",
+				"entityName", "WorkOrder")));
+
+		mockMvc.perform(get("/api/external/v1/ui-config").param("fields", "entityName,name"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$[0].entityName").value("WorkOrder"))
+				.andExpect(jsonPath("$[0].name").value("User"))
+				.andExpect(jsonPath("$[0].configEntityId").doesNotExist());
 	}
 
 	@Test
