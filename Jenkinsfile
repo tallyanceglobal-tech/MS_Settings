@@ -17,7 +17,9 @@ pipeline {
             steps {
                 sh '''
                     for i in $(seq 1 30); do
-                        if curl -fs http://ms-settings:7070/api/external/v1/ui-config > /dev/null; then
+                        # Login form config is public and returns 200 when the app is serving traffic.
+                        # The unauthenticated /ui-config list returns 401, which curl -f treats as down.
+                        if curl -fs "http://ms-settings:7070/api/external/v1/ui-config?entityName=USER_LOGIN" > /dev/null; then
                             echo "Backend is up"
                             exit 0
                         fi
