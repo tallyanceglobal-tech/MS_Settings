@@ -8,8 +8,9 @@ import org.springframework.boot.ApplicationRunner;
 import org.springframework.stereotype.Component;
 
 /**
- * If Redis key ui-config:all is missing, build UI config JSON from the database
- * and store it. Later GETs read Redis only until PUT refresh.
+ * On startup, rebuild Redis key ui-config:all from the database so a persisted
+ * Redis volume cannot keep serving a previous entity catalog after deploy.
+ * Later GETs read Redis only until PUT refresh.
  */
 @Component
 public class UiConfigRedisLoader implements ApplicationRunner {
@@ -31,12 +32,12 @@ public class UiConfigRedisLoader implements ApplicationRunner {
 			return;
 		}
 		try {
-			boolean written = uiConfigCacheService.loadFromDatabaseIfMissing();
+			boolean written = uiConfigCacheService.refreshFromDatabase();
 			if (written) {
-				log.info("ui-config:all seeded from database");
+				log.info("ui-config:all rebuilt from database");
 			}
 		} catch (Exception ex) {
-			log.error("Failed to auto-load ui-config into Redis from the database. "
+			log.error("Failed to rebuild ui-config in Redis from the database. "
 					+ "Start Redis and restart the app, or PUT /api/internal/v1/ui-config. Cause: {}", ex.getMessage());
 		}
 	}

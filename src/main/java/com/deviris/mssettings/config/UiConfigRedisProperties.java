@@ -8,7 +8,7 @@ import org.springframework.stereotype.Component;
 public class UiConfigRedisProperties {
 
 	/**
-	 * If true, build UI config JSON from the database into Redis when the key is missing (startup).
+	 * If true, rebuild UI config JSON from the database into Redis on startup.
 	 */
 	private boolean autoLoad = true;
 
