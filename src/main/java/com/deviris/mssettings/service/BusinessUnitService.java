@@ -6,7 +6,7 @@ import java.util.List;
 
 public interface BusinessUnitService {
 
-	List<BusinessUnit> getAll();
+	List<BusinessUnit> list(String search);
 
 	BusinessUnit getByOrgId(Long orgId);
 

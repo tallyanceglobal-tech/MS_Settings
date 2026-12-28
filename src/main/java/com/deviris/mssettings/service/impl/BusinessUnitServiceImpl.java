@@ -6,9 +6,11 @@ import com.deviris.mssettings.exception.ResourceNotFoundException;
 import com.deviris.mssettings.mapper.EntityCopyHelper;
 import com.deviris.mssettings.repository.BusinessUnitRepository;
 import com.deviris.mssettings.service.BusinessUnitService;
+import com.deviris.mssettings.service.RoleAccessService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -20,16 +22,24 @@ public class BusinessUnitServiceImpl implements BusinessUnitService {
 	@Autowired
 	private BusinessUnitRepository repository;
 
+	@Autowired
+	private RoleAccessService roleAccessService;
+
 	@Override
 	@Transactional(readOnly = true)
-	public List<BusinessUnit> getAll() {
-		return repository.findAll();
+	public List<BusinessUnit> list(String search) {
+		Long tenantId = roleAccessService.resolveTenantIdForCurrentUser();
+		if (StringUtils.hasText(search)) {
+			return repository.searchByTenantIdAndOrgIdOrName(tenantId, search.trim());
+		}
+		return repository.findByTenantIdOrderByOrgIdAsc(tenantId);
 	}
 
 	@Override
 	@Transactional(readOnly = true)
 	public BusinessUnit getByOrgId(Long orgId) {
-		return repository.findById(orgId)
+		Long tenantId = roleAccessService.resolveTenantIdForCurrentUser();
+		return repository.findByOrgIdAndTenantId(orgId, tenantId)
 				.orElseThrow(() -> new ResourceNotFoundException("Business unit not found for orgId=" + orgId));
 	}
 
@@ -38,6 +48,7 @@ public class BusinessUnitServiceImpl implements BusinessUnitService {
 		validateForWrite(request);
 		request.setOrgId(null);
 		request.setId(null);
+		request.setTenantId(roleAccessService.resolveTenantIdForCurrentUser());
 		LocalDateTime now = LocalDateTime.now();
 		if (request.getCreationDate() == null) {
 			request.setCreationDate(now);
@@ -72,10 +83,8 @@ public class BusinessUnitServiceImpl implements BusinessUnitService {
 		requireMaxLength("parentCode", bu.getParentCode(), 150);
 		requireMaxLength("parentName", bu.getParentName(), 250);
 		requireMaxLength("territoryCode", bu.getTerritoryCode(), 150);
-		requireMaxLength("ledger", bu.getLedger(), 250);
 		requireMaxLength("calendar", bu.getCalendar(), 25);
 		requireMaxLength("taxControl", bu.getTaxControl(), 25);
-		requireMaxLength("billSchStatus", bu.getBillSchStatus(), 150);
 		requireMaxLength("attributeCategory", bu.getAttributeCategory(), 30);
 		requireMaxLength("origSystemReference", bu.getOrigSystemReference(), 150);
 		requireMaxLength("origSystemReferenceValue", bu.getOrigSystemReferenceValue(), 150);
