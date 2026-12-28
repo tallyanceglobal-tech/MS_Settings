@@ -10,7 +10,7 @@ import org.springframework.stereotype.Component;
 /**
  * On startup, rebuild Redis key ui-config:all from the database so a persisted
  * Redis volume cannot keep serving a previous entity catalog after deploy.
- * Later GETs read Redis only until PUT refresh.
+ * Later GETs read Redis until the next login or PUT refresh.
  */
 @Component
 public class UiConfigRedisLoader implements ApplicationRunner {

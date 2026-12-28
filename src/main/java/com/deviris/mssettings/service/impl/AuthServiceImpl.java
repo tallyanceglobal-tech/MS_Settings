@@ -7,6 +7,9 @@ import com.deviris.mssettings.exception.UnauthorizedException;
 import com.deviris.mssettings.repository.CoreUserRepository;
 import com.deviris.mssettings.security.AuthTokenService;
 import com.deviris.mssettings.service.AuthService;
+import com.deviris.mssettings.service.UiConfigCacheService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,17 +21,22 @@ import java.util.Optional;
 @Service
 public class AuthServiceImpl implements AuthService {
 
+	private static final Logger log = LoggerFactory.getLogger(AuthServiceImpl.class);
+
 	private final CoreUserRepository coreUserRepository;
 	private final PasswordEncoder passwordEncoder;
 	private final AuthTokenService authTokenService;
+	private final UiConfigCacheService uiConfigCacheService;
 
 	public AuthServiceImpl(
 			CoreUserRepository coreUserRepository,
 			PasswordEncoder passwordEncoder,
-			AuthTokenService authTokenService) {
+			AuthTokenService authTokenService,
+			UiConfigCacheService uiConfigCacheService) {
 		this.coreUserRepository = coreUserRepository;
 		this.passwordEncoder = passwordEncoder;
 		this.authTokenService = authTokenService;
+		this.uiConfigCacheService = uiConfigCacheService;
 	}
 
 	@Override
@@ -56,6 +64,8 @@ public class AuthServiceImpl implements AuthService {
 			throw new UnauthorizedException("Invalid username or password.");
 		}
 
+		refreshUiConfigCache();
+
 		String accessToken = authTokenService.issueAccessToken(
 				user.getUserId(), user.getUsername(), user.getRole());
 
@@ -73,6 +83,19 @@ public class AuthServiceImpl implements AuthService {
 				.expiresIn(authTokenService.getTtlSeconds())
 				.user(profile)
 				.build();
+	}
+
+	/**
+	 * Login is the point where a user starts a new session, so replace Redis
+	 * ui-config:all from the database before later GETs read it.
+	 */
+	private void refreshUiConfigCache() {
+		try {
+			uiConfigCacheService.refreshFromDatabase();
+		} catch (Exception ex) {
+			log.error("Failed to rebuild ui-config Redis cache on login: {}", ex.getMessage());
+			throw ex;
+		}
 	}
 
 	/** Spring BCrypt prefers $2a$; accept $2b$ hashes from seed scripts. */
