@@ -34,12 +34,17 @@ public class DynamicEntityController {
 
 	@GetMapping("/{entityKey}")
 	@Operation(summary = "List records for a configured entity. entityKey is configEntityId or entity name. "
-			+ "Optional fields=username,email keeps only those javaName keys.")
+			+ "Optional fields=username,email keeps only those javaName keys. "
+			+ "Optional filterField and filterValue keep rows whose configured field matches the parent or line id.")
 	public ResponseEntity<List<Map<String, Object>>> list(
 			@PathVariable String entityKey,
 			@Parameter(description = "Comma-separated javaName fields to include, e.g. username,email,fullname")
-			@RequestParam(required = false) String fields) {
-		return ResponseEntity.ok(dynamicEntityService.list(entityKey, fields));
+			@RequestParam(required = false) String fields,
+			@Parameter(description = "Configured javaName or dbName to filter by, e.g. orderId or lineId")
+			@RequestParam(required = false) String filterField,
+			@Parameter(description = "Value that filterField must equal")
+			@RequestParam(required = false) String filterValue) {
+		return ResponseEntity.ok(dynamicEntityService.list(entityKey, fields, filterField, filterValue));
 	}
 
 	@GetMapping("/{entityKey}/{id}")

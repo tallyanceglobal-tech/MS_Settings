@@ -7,6 +7,8 @@ public interface DynamicEntityService {
 
 	List<Map<String, Object>> list(String entityKey, String fields);
 
+	List<Map<String, Object>> list(String entityKey, String fields, String filterField, String filterValue);
+
 	Map<String, Object> getById(String entityKey, String id, String fields);
 
 	Map<String, Object> create(String entityKey, Map<String, Object> body);

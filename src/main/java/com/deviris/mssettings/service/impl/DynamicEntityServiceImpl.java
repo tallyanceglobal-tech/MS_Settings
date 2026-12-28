@@ -73,13 +73,24 @@ public class DynamicEntityServiceImpl implements DynamicEntityService {
 	@Override
 	@Transactional(readOnly = true)
 	public List<Map<String, Object>> list(String entityKey, String fields) {
+		return list(entityKey, fields, null, null);
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public List<Map<String, Object>> list(String entityKey, String fields, String filterField, String filterValue) {
 		ResolvedEntity entity = resolve(entityKey, false);
 		List<String> requested = requestedFields(entity, fields);
-		String sql = "SELECT " + selectClause(entity) + " FROM " + TableSchemaService.quote(entity.schema.tableName());
+		StringBuilder sql = new StringBuilder("SELECT ")
+				.append(selectClause(entity))
+				.append(" FROM ")
+				.append(TableSchemaService.quote(entity.schema.tableName()));
 		List<Object> args = new ArrayList<>();
-		sql += tenantWhere(entity, args, false);
-		sql += " ORDER BY " + TableSchemaService.quote(entity.schema.idColumn());
-		return jdbcTemplate.query(sql, (rs, rowNum) -> projectRow(entity, mapRow(entity, rs), requested), args.toArray());
+		boolean filtered = appendFilter(entity, sql, args, filterField, filterValue);
+		sql.append(tenantWhere(entity, args, filtered));
+		sql.append(" ORDER BY ").append(TableSchemaService.quote(entity.schema.idColumn()));
+		return jdbcTemplate.query(sql.toString(), (rs, rowNum) -> projectRow(entity, mapRow(entity, rs), requested),
+				args.toArray());
 	}
 
 	@Override
@@ -528,6 +539,63 @@ public class DynamicEntityServiceImpl implements DynamicEntityService {
 			}
 		}
 		return "id";
+	}
+
+	private boolean appendFilter(
+			ResolvedEntity entity,
+			StringBuilder sql,
+			List<Object> args,
+			String filterField,
+			String filterValue) {
+		boolean hasField = StringUtils.hasText(filterField);
+		boolean hasValue = StringUtils.hasText(filterValue);
+		if (!hasField && !hasValue) {
+			return false;
+		}
+		if (!hasField || !hasValue) {
+			throw new InvalidRequestException("Please choose a filter field and value.");
+		}
+		String column = filterColumn(entity, filterField.trim());
+		sql.append(" WHERE ").append(TableSchemaService.quote(column)).append(" = ?");
+		args.add(convertFilterValue(entity, column, filterValue.trim()));
+		return true;
+	}
+
+	private String filterColumn(ResolvedEntity entity, String filterField) {
+		for (Map<String, Object> field : entity.fields) {
+			String javaName = EntityFieldRules.asString(field.get("javaName"));
+			String dbName = EntityFieldRules.asString(field.get("dbName"));
+			if ((javaName != null && javaName.equalsIgnoreCase(filterField))
+					|| (dbName != null && dbName.equalsIgnoreCase(filterField))) {
+				if (dbName == null) {
+					break;
+				}
+				String column = TableSchemaService.requireIdentifier(dbName, "column");
+				if (entity.schema.hasColumn(column)) {
+					return column;
+				}
+			}
+		}
+		if ("id".equalsIgnoreCase(filterField) || filterField.equalsIgnoreCase(idJavaName(entity))) {
+			return entity.schema.idColumn();
+		}
+		throw new InvalidRequestException("The field '" + filterField + "' is not available.");
+	}
+
+	private Object convertFilterValue(ResolvedEntity entity, String column, String filterValue) {
+		ColumnSchema schema = entity.schema.column(column);
+		String dbType = schema == null || schema.dataType() == null ? "" : schema.dataType().toLowerCase(Locale.ROOT);
+		if (dbType.contains("int") || dbType.contains("numeric") || dbType.contains("decimal")) {
+			try {
+				if (filterValue.contains(".")) {
+					return new BigDecimal(filterValue);
+				}
+				return Long.parseLong(filterValue);
+			} catch (NumberFormatException ex) {
+				throw new InvalidRequestException("Please select a valid record and try again.");
+			}
+		}
+		return filterValue;
 	}
 
 	private String tenantWhere(ResolvedEntity entity, List<Object> args, boolean alreadyHasWhere) {

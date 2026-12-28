@@ -73,6 +73,7 @@ public class UiConfigJsonBuilderImpl implements UiConfigJsonBuilder {
 		json.put("entityName", firstNonBlank(entity.getEntityName(), entity.getName()));
 		json.put("seqNo", entity.getSeqNo());
 		json.put("configType", trimToNull(entity.getConfigType()));
+		json.put("parentEntity", trimToNull(entity.getParentEntity()));
 		json.put("prompt", firstNonBlank(entity.getName(), entity.getEntityName()));
 		json.put("visible", "Y");
 		json.put("attributeJson", trimToNull(entity.getAttributeJson()));
