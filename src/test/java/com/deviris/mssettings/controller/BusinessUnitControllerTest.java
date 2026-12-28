@@ -6,6 +6,7 @@ import com.deviris.mssettings.exception.ResourceNotFoundException;
 import com.deviris.mssettings.security.AuthTokenService;
 import com.deviris.mssettings.service.BusinessUnitService;
 import com.deviris.mssettings.service.MenuCatalogService;
+import com.deviris.mssettings.service.ResponseFieldFilter;
 import com.deviris.mssettings.service.RoleAccessService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -21,6 +22,7 @@ import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -30,7 +32,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @WebMvcTest(BusinessUnitController.class)
 @AutoConfigureMockMvc(addFilters = false)
-@Import(ApiExceptionHandler.class)
+@Import({ ApiExceptionHandler.class, ResponseFieldFilter.class })
 class BusinessUnitControllerTest {
 
 	@Autowired
@@ -56,12 +58,40 @@ class BusinessUnitControllerTest {
 		BusinessUnit unit = new BusinessUnit();
 		unit.setOrgId(1L);
 		unit.setName("HQ");
-		when(businessUnitService.getAll()).thenReturn(List.of(unit));
+		when(businessUnitService.list(isNull())).thenReturn(List.of(unit));
 
 		mockMvc.perform(get("/api/internal/v1/business-units"))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$[0].orgId").value(1))
 				.andExpect(jsonPath("$[0].name").value("HQ"));
+	}
+
+	@Test
+	void getAll_searchAndFields() throws Exception {
+		BusinessUnit unit = new BusinessUnit();
+		unit.setOrgId(12345L);
+		unit.setName("Tallyance");
+		unit.setBuCode("TL");
+		when(businessUnitService.list("123")).thenReturn(List.of(unit));
+
+		mockMvc.perform(get("/api/external/v1/business-units")
+						.param("search", "123")
+						.param("fields", "orgId,name"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$[0].orgId").value(12345))
+				.andExpect(jsonPath("$[0].name").value("Tallyance"))
+				.andExpect(jsonPath("$[0].buCode").doesNotExist());
+	}
+
+	@Test
+	void getAll_unknownField_returns400() throws Exception {
+		BusinessUnit unit = new BusinessUnit();
+		unit.setOrgId(1L);
+		unit.setName("HQ");
+		when(businessUnitService.list(isNull())).thenReturn(List.of(unit));
+
+		mockMvc.perform(get("/api/external/v1/business-units").param("fields", "notAField"))
+				.andExpect(status().isBadRequest());
 	}
 
 	@Test
@@ -74,6 +104,21 @@ class BusinessUnitControllerTest {
 		mockMvc.perform(get("/api/external/v1/business-units/2"))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.name").value("Branch"));
+	}
+
+	@Test
+	void getById_fields() throws Exception {
+		BusinessUnit unit = new BusinessUnit();
+		unit.setOrgId(2L);
+		unit.setName("Branch");
+		unit.setBuCode("BR");
+		when(businessUnitService.getByOrgId(2L)).thenReturn(unit);
+
+		mockMvc.perform(get("/api/external/v1/business-units/2").param("fields", "orgId,name"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.orgId").value(2))
+				.andExpect(jsonPath("$.name").value("Branch"))
+				.andExpect(jsonPath("$.buCode").doesNotExist());
 	}
 
 	@Test
