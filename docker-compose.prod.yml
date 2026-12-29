@@ -22,6 +22,11 @@ services:
       - /opt/tallyance/env/ms-settings.env
     environment:
       JAVA_OPTS: "-Xms256m -Xmx512m"
+      # Uploaded files are kept in this server folder. The container uses the same path,
+      # so the attachedFilePath saved in the DB is the real location on the server.
+      FILE_STORAGE_DIR: /opt/tallyance/files/ms-settings
+    volumes:
+      - /opt/tallyance/files/ms-settings:/opt/tallyance/files/ms-settings
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:

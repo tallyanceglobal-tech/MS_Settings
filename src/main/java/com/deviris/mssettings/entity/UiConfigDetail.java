@@ -59,6 +59,9 @@ public class UiConfigDetail {
 	@Column(name = "lov_value", length = 150)
 	private String lovValue;
 
+	@Column(name = "attribute_json")
+	private String attributeJson;
+
 	@Column(name = "data_type", length = 50)
 	private String dataType;
 

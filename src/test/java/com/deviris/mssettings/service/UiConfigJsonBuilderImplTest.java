@@ -74,6 +74,7 @@ class UiConfigJsonBuilderImplTest {
 		field.setFieldPosition("LFT");
 		field.setFieldSeqNo("30");
 		field.setTabName("User");
+		field.setAttributeJson("{\"lovFill\":{\"fullname\":\"name\"}}");
 
 		when(uiConfigDetailRepository.findByConfigEntityIdIn(anyCollection())).thenReturn(List.of(tab, field));
 
@@ -99,6 +100,7 @@ class UiConfigJsonBuilderImplTest {
 		assertThat(fields.get(0).get("fieldType")).isEqualTo("EMAIL");
 		assertThat(fields.get(0).get("dataType")).isEqualTo("string");
 		assertThat(fields.get(0).get("required")).isEqualTo("Y");
+		assertThat(fields.get(0).get("attributeJson")).isEqualTo("{\"lovFill\":{\"fullname\":\"name\"}}");
 	}
 
 	@Test

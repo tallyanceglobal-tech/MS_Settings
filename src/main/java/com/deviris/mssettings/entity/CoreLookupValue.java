@@ -19,7 +19,7 @@ public class CoreLookupValue {
 
 	@Id
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
-	@Column(name = "lookup_value_id")
+	@Column(name = "id")
 	private Long lookupValueId;
 
 	@Column(name = "attribute1", length = 3000)
@@ -97,9 +97,6 @@ public class CoreLookupValue {
 	@Column(name = "last_updated_by")
 	private Long lastUpdatedBy;
 
-	@Column(name = "leaf_node", length = 1)
-	private String leafNode;
-
 	@Column(name = "lookup_code", length = 50)
 	private String lookupCode;
 
@@ -118,9 +115,6 @@ public class CoreLookupValue {
 	@Column(name = "org_id")
 	private Long orgId;
 
-	@Column(name = "security_group_id")
-	private Long securityGroupId;
-
 	@Column(name = "source_lang", length = 4)
 	private String sourceLang;
 
@@ -132,10 +126,4 @@ public class CoreLookupValue {
 
 	@Column(name = "tenant_id")
 	private Long tenantId;
-
-	@Column(name = "territory_code", length = 2)
-	private String territoryCode;
-
-	@Column(name = "view_application_id")
-	private Long viewApplicationId;
 }

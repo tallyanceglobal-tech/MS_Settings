@@ -30,6 +30,11 @@ spring:
   liquibase:
     enabled: false
 
+  servlet:
+    multipart:
+      max-file-size: 50MB
+      max-request-size: 55MB
+
   jackson:
     serialization:
       write-dates-as-timestamps: false
@@ -56,6 +61,9 @@ springdoc:
     path: ${SPRINGDOC_API_DOCS_PATH}
   swagger-ui:
     path: ${SPRINGDOC_SWAGGER_UI_PATH}
+
+file-storage:
+  dir: ${FILE_STORAGE_DIR:./data/files}
 
 ui-config:
   redis:

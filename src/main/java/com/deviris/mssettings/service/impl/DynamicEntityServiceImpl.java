@@ -12,6 +12,9 @@ import com.deviris.mssettings.service.RoleAccessService;
 import com.deviris.mssettings.service.UiConfigCacheService;
 import com.deviris.mssettings.service.impl.TableSchemaService.ColumnSchema;
 import com.deviris.mssettings.service.impl.TableSchemaService.TableSchema;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -46,7 +49,10 @@ public class DynamicEntityServiceImpl implements DynamicEntityService {
 	private final CurrentUserService currentUserService;
 	private final PasswordEncoder passwordEncoder;
 	private final JdbcTemplate jdbcTemplate;
+	private static final int MAX_BULK_ROWS = 5000;
+
 	private final ResponseFieldFilter responseFieldFilter;
+	private final ObjectMapper objectMapper;
 	private final String publicLoginEntity;
 
 	public DynamicEntityServiceImpl(
@@ -58,6 +64,7 @@ public class DynamicEntityServiceImpl implements DynamicEntityService {
 			PasswordEncoder passwordEncoder,
 			JdbcTemplate jdbcTemplate,
 			ResponseFieldFilter responseFieldFilter,
+			ObjectMapper objectMapper,
 			@Value("${auth.public-login-entity:USER_LOGIN}") String publicLoginEntity) {
 		this.uiConfigCacheService = uiConfigCacheService;
 		this.entityTableResolver = entityTableResolver;
@@ -67,6 +74,7 @@ public class DynamicEntityServiceImpl implements DynamicEntityService {
 		this.passwordEncoder = passwordEncoder;
 		this.jdbcTemplate = jdbcTemplate;
 		this.responseFieldFilter = responseFieldFilter;
+		this.objectMapper = objectMapper;
 		this.publicLoginEntity = publicLoginEntity;
 	}
 
@@ -79,6 +87,13 @@ public class DynamicEntityServiceImpl implements DynamicEntityService {
 	@Override
 	@Transactional(readOnly = true)
 	public List<Map<String, Object>> list(String entityKey, String fields, String filterField, String filterValue) {
+		return list(entityKey, fields, filterField, filterValue, null);
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public List<Map<String, Object>> list(
+			String entityKey, String fields, String filterField, String filterValue, String search) {
 		ResolvedEntity entity = resolve(entityKey, false);
 		List<String> requested = requestedFields(entity, fields);
 		StringBuilder sql = new StringBuilder("SELECT ")
@@ -87,6 +102,7 @@ public class DynamicEntityServiceImpl implements DynamicEntityService {
 				.append(TableSchemaService.quote(entity.schema.tableName()));
 		List<Object> args = new ArrayList<>();
 		boolean filtered = appendFilter(entity, sql, args, filterField, filterValue);
+		filtered = appendSearch(entity, sql, args, search, filtered) || filtered;
 		sql.append(tenantWhere(entity, args, filtered));
 		sql.append(" ORDER BY ").append(TableSchemaService.quote(entity.schema.idColumn()));
 		return jdbcTemplate.query(sql.toString(), (rs, rowNum) -> projectRow(entity, mapRow(entity, rs), requested),
@@ -97,7 +113,82 @@ public class DynamicEntityServiceImpl implements DynamicEntityService {
 	@Transactional(readOnly = true)
 	public Map<String, Object> getById(String entityKey, String id, String fields) {
 		ResolvedEntity entity = resolve(entityKey, false);
-		List<String> requested = requestedFields(entity, fields);
+		return fetchRow(entity, id, requestedFields(entity, fields));
+	}
+
+	@Override
+	@Transactional
+	public Map<String, Object> create(String entityKey, Map<String, Object> body) {
+		ResolvedEntity entity = resolve(entityKey, true);
+		Object newId = insertRow(entity, body);
+		return fetchRow(entity, String.valueOf(newId), null);
+	}
+
+	@Override
+	@Transactional
+	public Map<String, Object> update(String entityKey, String id, Map<String, Object> body) {
+		ResolvedEntity entity = resolve(entityKey, true);
+		updateRow(entity, id, body, false);
+		return fetchRow(entity, id, null);
+	}
+
+	@Override
+	@Transactional
+	public void delete(String entityKey, String id) {
+		ResolvedEntity entity = resolve(entityKey, true);
+		requireDeleteAllowed(entity);
+		deleteRow(entity, id);
+	}
+
+	@Override
+	@Transactional
+	public Map<String, Object> bulk(String entityKey, Map<String, Object> body) {
+		ResolvedEntity entity = resolve(entityKey, true);
+		Map<String, Object> request = body == null ? Map.of() : body;
+		List<Map<String, Object>> creates = asRowList(request.get("create"), "create");
+		List<Map<String, Object>> updates = asRowList(request.get("update"), "update");
+		List<Object> deletes = asList(request.get("delete"), "delete");
+		boolean clearBlank = Boolean.TRUE.equals(request.get("clearBlank"))
+				|| "Y".equalsIgnoreCase(String.valueOf(request.get("clearBlank")));
+		int total = creates.size() + updates.size() + deletes.size();
+		if (total == 0) {
+			throw new InvalidRequestException("Nothing to save.");
+		}
+		if (total > MAX_BULK_ROWS) {
+			throw new InvalidRequestException("Please save at most " + MAX_BULK_ROWS + " rows at a time.");
+		}
+		if (!deletes.isEmpty()) {
+			requireDeleteAllowed(entity);
+		}
+
+		for (int i = 0; i < deletes.size(); i++) {
+			Object id = deletes.get(i);
+			int row = i + 1;
+			withRowContext("Delete row " + row, () -> deleteRow(entity, id == null ? null : String.valueOf(id)));
+		}
+		int updated = 0;
+		for (int i = 0; i < updates.size(); i++) {
+			Map<String, Object> rowBody = updates.get(i);
+			Object id = rowBody.get("id");
+			int row = i + 1;
+			withRowContext("Row " + row, () -> updateRow(entity, id == null ? null : String.valueOf(id), rowBody, clearBlank));
+			updated++;
+		}
+		List<Object> created = new ArrayList<>();
+		for (int i = 0; i < creates.size(); i++) {
+			Map<String, Object> rowBody = creates.get(i);
+			int row = updates.size() + i + 1;
+			withRowContext("Row " + row, () -> created.add(insertRow(entity, rowBody)));
+		}
+
+		Map<String, Object> result = new LinkedHashMap<>();
+		result.put("created", created);
+		result.put("updated", updated);
+		result.put("deleted", deletes.size());
+		return result;
+	}
+
+	private Map<String, Object> fetchRow(ResolvedEntity entity, String id, List<String> requested) {
 		Object typedId = convertId(entity, id);
 		String sql = "SELECT " + selectClause(entity) + " FROM " + TableSchemaService.quote(entity.schema.tableName())
 				+ " WHERE " + TableSchemaService.quote(entity.schema.idColumn()) + " = ?";
@@ -111,15 +202,8 @@ public class DynamicEntityServiceImpl implements DynamicEntityService {
 		return projectRow(entity, rows.get(0), requested);
 	}
 
-	private Map<String, Object> getById(String entityKey, String id) {
-		return getById(entityKey, id, null);
-	}
-
-	@Override
-	@Transactional
-	public Map<String, Object> create(String entityKey, Map<String, Object> body) {
-		ResolvedEntity entity = resolve(entityKey, true);
-		Map<String, BoundValue> values = bindWritableValues(entity, body, true);
+	private Object insertRow(ResolvedEntity entity, Map<String, Object> body) {
+		Map<String, BoundValue> values = bindWritableValues(entity, body, true, false);
 		applyInsertSystemColumns(entity, values);
 
 		List<String> columns = new ArrayList<>(values.keySet());
@@ -127,19 +211,15 @@ public class DynamicEntityServiceImpl implements DynamicEntityService {
 				+ " (" + joinQuoted(columns) + ") VALUES (" + placeholders(columns.size()) + ")"
 				+ " RETURNING " + TableSchemaService.quote(entity.schema.idColumn());
 		Object[] args = columns.stream().map(column -> values.get(column).jdbcValue()).toArray();
-		Object newId = jdbcTemplate.queryForObject(sql, Object.class, args);
-		return getById(entityKey, String.valueOf(newId));
+		return jdbcTemplate.queryForObject(sql, Object.class, args);
 	}
 
-	@Override
-	@Transactional
-	public Map<String, Object> update(String entityKey, String id, Map<String, Object> body) {
-		ResolvedEntity entity = resolve(entityKey, true);
-		getById(entityKey, id);
-		Map<String, BoundValue> values = bindWritableValues(entity, body, false);
+	private void updateRow(ResolvedEntity entity, String id, Map<String, Object> body, boolean clearBlank) {
+		fetchRow(entity, id, null);
+		Map<String, BoundValue> values = bindWritableValues(entity, body, false, clearBlank);
 		applyUpdateSystemColumns(entity, values);
 		if (values.isEmpty()) {
-			return getById(entityKey, id);
+			return;
 		}
 
 		List<String> columns = new ArrayList<>(values.keySet());
@@ -161,7 +241,71 @@ public class DynamicEntityServiceImpl implements DynamicEntityService {
 		if (updated == 0) {
 			throw new ResourceNotFoundException("The requested record was not found.");
 		}
-		return getById(entityKey, id);
+	}
+
+	private void deleteRow(ResolvedEntity entity, String id) {
+		StringBuilder sql = new StringBuilder("DELETE FROM ")
+				.append(TableSchemaService.quote(entity.schema.tableName()))
+				.append(" WHERE ")
+				.append(TableSchemaService.quote(entity.schema.idColumn()))
+				.append(" = ?");
+		List<Object> args = new ArrayList<>();
+		args.add(convertId(entity, id));
+		appendTenantAnd(entity, sql, args);
+		if (jdbcTemplate.update(sql.toString(), args.toArray()) == 0) {
+			throw new ResourceNotFoundException("The requested record was not found.");
+		}
+	}
+
+	private void requireDeleteAllowed(ResolvedEntity entity) {
+		if (!entityAttributeFlag(entity.config, "allowDelete")) {
+			throw new InvalidRequestException("Records of this form cannot be deleted.");
+		}
+	}
+
+	private boolean entityAttributeFlag(Map<String, Object> config, String flag) {
+		String json = EntityFieldRules.asString(config.get("attributeJson"));
+		if (json == null) {
+			return false;
+		}
+		try {
+			JsonNode node = objectMapper.readTree(json).get(flag);
+			return node != null && (node.asBoolean(false) || "Y".equalsIgnoreCase(node.asText()));
+		} catch (JsonProcessingException ex) {
+			return false;
+		}
+	}
+
+	private static void withRowContext(String context, Runnable action) {
+		try {
+			action.run();
+		} catch (InvalidRequestException ex) {
+			throw new InvalidRequestException(context + ": " + ex.getMessage());
+		} catch (ResourceNotFoundException ex) {
+			throw new ResourceNotFoundException(context + ": " + ex.getMessage());
+		}
+	}
+
+	@SuppressWarnings("unchecked")
+	private static List<Map<String, Object>> asRowList(Object value, String name) {
+		List<Map<String, Object>> rows = new ArrayList<>();
+		for (Object item : asList(value, name)) {
+			if (!(item instanceof Map<?, ?> map)) {
+				throw new InvalidRequestException("Each " + name + " entry must be a record.");
+			}
+			rows.add((Map<String, Object>) map);
+		}
+		return rows;
+	}
+
+	private static List<Object> asList(Object value, String name) {
+		if (value == null) {
+			return List.of();
+		}
+		if (!(value instanceof List<?> list)) {
+			throw new InvalidRequestException("'" + name + "' must be a list.");
+		}
+		return new ArrayList<>(list);
 	}
 
 	private ResolvedEntity resolve(String entityKey, boolean forWrite) {
@@ -240,7 +384,12 @@ public class DynamicEntityServiceImpl implements DynamicEntityService {
 		return fields;
 	}
 
-	private Map<String, BoundValue> bindWritableValues(ResolvedEntity entity, Map<String, Object> body, boolean create) {
+	/**
+	 * @param clearBlank on update, a field that is sent blank is set to NULL (never a password).
+	 *                   Without it a blank value leaves the stored value unchanged.
+	 */
+	private Map<String, BoundValue> bindWritableValues(
+			ResolvedEntity entity, Map<String, Object> body, boolean create, boolean clearBlank) {
 		Map<String, Object> request = body == null ? Map.of() : body;
 		Map<String, BoundValue> values = new LinkedHashMap<>();
 		String idColumn = entity.schema.idColumn();
@@ -256,6 +405,10 @@ public class DynamicEntityServiceImpl implements DynamicEntityService {
 			EntityFieldValidator.validate(field.config, raw, create, present, label(field), field.schema.maxLength());
 
 			if (!create && !present) {
+				continue;
+			}
+			if (present && blank && clearBlank && !create && !EntityFieldRules.isPassword(field.config)) {
+				values.put(field.column, new BoundValue(null));
 				continue;
 			}
 			if (!present || blank) {
@@ -558,6 +711,46 @@ public class DynamicEntityServiceImpl implements DynamicEntityService {
 		String column = filterColumn(entity, filterField.trim());
 		sql.append(" WHERE ").append(TableSchemaService.quote(column)).append(" = ?");
 		args.add(convertFilterValue(entity, column, filterValue.trim()));
+		return true;
+	}
+
+	private boolean appendSearch(
+			ResolvedEntity entity,
+			StringBuilder sql,
+			List<Object> args,
+			String search,
+			boolean alreadyHasWhere) {
+		if (!StringUtils.hasText(search)) {
+			return false;
+		}
+		List<String> columns = new ArrayList<>();
+		for (TreatableField field : entity.treatable) {
+			if (EntityFieldRules.isSecret(field.config) || columns.contains(field.column)) {
+				continue;
+			}
+			String dbType = field.schema == null || field.schema.dataType() == null
+					? ""
+					: field.schema.dataType().toLowerCase(Locale.ROOT);
+			if (dbType.contains("char") || dbType.contains("text")) {
+				columns.add(field.column);
+			}
+		}
+		if (columns.isEmpty()) {
+			return false;
+		}
+		String pattern = "%" + search.trim()
+				.replace("\\", "\\\\")
+				.replace("%", "\\%")
+				.replace("_", "\\_") + "%";
+		sql.append(alreadyHasWhere ? " AND (" : " WHERE (");
+		for (int i = 0; i < columns.size(); i++) {
+			if (i > 0) {
+				sql.append(" OR ");
+			}
+			sql.append(TableSchemaService.quote(columns.get(i))).append(" ILIKE ?");
+			args.add(pattern);
+		}
+		sql.append(")");
 		return true;
 	}
 

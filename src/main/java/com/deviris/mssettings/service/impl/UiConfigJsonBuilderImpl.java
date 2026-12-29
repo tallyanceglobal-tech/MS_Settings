@@ -144,6 +144,7 @@ public class UiConfigJsonBuilderImpl implements UiConfigJsonBuilder {
 		json.put("lovApi", trimToNull(field.getLovApi()));
 		json.put("lovKey", trimToNull(field.getLovKey()));
 		json.put("lovValue", trimToNull(field.getLovValue()));
+		json.put("attributeJson", trimToNull(field.getAttributeJson()));
 		return json;
 	}
 

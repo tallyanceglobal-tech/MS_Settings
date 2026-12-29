@@ -22,7 +22,10 @@ import java.util.Map;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -54,7 +57,8 @@ class DynamicEntityControllerTest {
 
 	@Test
 	void list_returnsRecords() throws Exception {
-		when(dynamicEntityService.list(eq("5"), isNull())).thenReturn(List.of(Map.of("userId", 3, "username", "sam")));
+		when(dynamicEntityService.list(eq("5"), isNull(), isNull(), isNull(), isNull()))
+				.thenReturn(List.of(Map.of("userId", 3, "username", "sam")));
 
 		mockMvc.perform(get("/api/external/v1/entities/5"))
 				.andExpect(status().isOk())
@@ -62,8 +66,21 @@ class DynamicEntityControllerTest {
 	}
 
 	@Test
+	void list_withSearch_passesSearchText() throws Exception {
+		when(dynamicEntityService.list(eq("14"), eq("code,name,wgt"), isNull(), isNull(), eq("A10")))
+				.thenReturn(List.of(Map.of("code", "A10", "name", "PL 10", "wgt", 78.5)));
+
+		mockMvc.perform(get("/api/external/v1/entities/14")
+						.param("fields", "code,name,wgt")
+						.param("search", "A10"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$[0].code").value("A10"))
+				.andExpect(jsonPath("$[0].wgt").value(78.5));
+	}
+
+	@Test
 	void list_withFields_returnsProjectedRecords() throws Exception {
-		when(dynamicEntityService.list("5", "username,email"))
+		when(dynamicEntityService.list(eq("5"), eq("username,email"), isNull(), isNull(), isNull()))
 				.thenReturn(List.of(Map.of("username", "sam", "email", "sam@example.com")));
 
 		mockMvc.perform(get("/api/external/v1/entities/5").param("fields", "username,email"))
@@ -87,7 +104,7 @@ class DynamicEntityControllerTest {
 
 	@Test
 	void list_unknownField_returns400() throws Exception {
-		when(dynamicEntityService.list("5", "notAField"))
+		when(dynamicEntityService.list(eq("5"), eq("notAField"), isNull(), isNull(), isNull()))
 				.thenThrow(new InvalidRequestException("The field 'notAField' is not available."));
 
 		mockMvc.perform(get("/api/external/v1/entities/5").param("fields", "notAField"))
@@ -128,5 +145,49 @@ class DynamicEntityControllerTest {
 						.content(objectMapper.writeValueAsString(Map.of("name", "Main"))))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.name").value("Main"));
+	}
+
+	@Test
+	void delete_returnsNoContent() throws Exception {
+		mockMvc.perform(delete("/api/external/v1/entities/13/7"))
+				.andExpect(status().isNoContent());
+		verify(dynamicEntityService).delete("13", "7");
+	}
+
+	@Test
+	void delete_notAllowed_returns400() throws Exception {
+		doThrow(new InvalidRequestException("Records of this form cannot be deleted."))
+				.when(dynamicEntityService).delete("5", "3");
+
+		mockMvc.perform(delete("/api/external/v1/entities/5/3"))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.message").value("Records of this form cannot be deleted."));
+	}
+
+	@Test
+	void bulk_returnsSummary() throws Exception {
+		when(dynamicEntityService.bulk(eq("13"), any()))
+				.thenReturn(Map.of("created", List.of(21, 22), "updated", 1, "deleted", 0));
+
+		mockMvc.perform(post("/api/external/v1/entities/13/bulk")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(Map.of(
+								"create", List.of(Map.of("markNo", "M1"), Map.of("markNo", "M1")),
+								"update", List.of(Map.of("id", 4, "markedQty", 2))))))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.created[1]").value(22))
+				.andExpect(jsonPath("$.updated").value(1));
+	}
+
+	@Test
+	void bulk_rowError_returns400WithRowNumber() throws Exception {
+		when(dynamicEntityService.bulk(eq("13"), any()))
+				.thenThrow(new InvalidRequestException("Row 3: Width must be a number."));
+
+		mockMvc.perform(post("/api/internal/v1/entities/13/bulk")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"create\":[{}]}"))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.message").value("Row 3: Width must be a number."));
 	}
 }
