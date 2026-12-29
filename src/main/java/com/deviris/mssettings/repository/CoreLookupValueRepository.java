@@ -12,12 +12,18 @@ import java.util.Optional;
 
 public interface CoreLookupValueRepository extends JpaRepository<CoreLookupValue, Long> {
 
+	@Query("""
+			SELECT v FROM CoreLookupValue v
+			WHERE LOWER(v.lookupType) = LOWER(:lookupType)
+			  AND v.lookupCode <> '__TYPE__'
+			""")
 	Page<CoreLookupValue> findByLookupTypeIgnoreCase(String lookupType, Pageable pageable);
 
 	/** Optional search: matches lookupCode OR meaning. page/size still applied via Pageable. */
 	@Query("""
 			SELECT v FROM CoreLookupValue v
 			WHERE LOWER(v.lookupType) = LOWER(:lookupType)
+			  AND v.lookupCode <> '__TYPE__'
 			  AND (
 			    LOWER(COALESCE(v.lookupCode, '')) LIKE LOWER(CONCAT('%', CONCAT(:search, '%')))
 			    OR LOWER(COALESCE(v.meaning, '')) LIKE LOWER(CONCAT('%', CONCAT(:search, '%')))
@@ -31,6 +37,7 @@ public interface CoreLookupValueRepository extends JpaRepository<CoreLookupValue
 	@Query("""
 			SELECT v FROM CoreLookupValue v
 			WHERE LOWER(v.lookupType) = LOWER(:lookupType)
+			  AND v.lookupCode <> '__TYPE__'
 			  AND (:tenantId IS NULL OR v.tenantId IS NULL OR v.tenantId = :tenantId)
 			""")
 	Page<CoreLookupValue> findVisibleByLookupType(
@@ -41,6 +48,7 @@ public interface CoreLookupValueRepository extends JpaRepository<CoreLookupValue
 	@Query("""
 			SELECT v FROM CoreLookupValue v
 			WHERE LOWER(v.lookupType) = LOWER(:lookupType)
+			  AND v.lookupCode <> '__TYPE__'
 			  AND (:tenantId IS NULL OR v.tenantId IS NULL OR v.tenantId = :tenantId)
 			  AND (
 			    LOWER(COALESCE(v.lookupCode, '')) LIKE LOWER(CONCAT('%', CONCAT(:search, '%')))
@@ -59,7 +67,7 @@ public interface CoreLookupValueRepository extends JpaRepository<CoreLookupValue
 			       MAX(v.lookupTypeDesc) AS lookupName,
 			       MAX(v.lookupTypePurpose) AS purpose,
 			       MAX(v.editableFlag) AS editableFlag,
-			       COUNT(v.lookupValueId) AS valueCount
+			       COUNT(CASE WHEN v.lookupCode = '__TYPE__' THEN NULL ELSE v.lookupValueId END) AS valueCount
 			FROM CoreLookupValue v
 			WHERE v.lookupType IS NOT NULL
 			  AND (:tenantId IS NULL OR v.tenantId IS NULL OR v.tenantId = :tenantId)

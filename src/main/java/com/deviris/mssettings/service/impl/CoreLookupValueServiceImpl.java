@@ -1,6 +1,7 @@
 package com.deviris.mssettings.service.impl;
 
 import com.deviris.mssettings.dto.LookupTypeResponse;
+import com.deviris.mssettings.dto.LookupTypeWriteRequest;
 import com.deviris.mssettings.dto.LookupTypesResponse;
 import com.deviris.mssettings.dto.LookupValueResponse;
 import com.deviris.mssettings.dto.LookupValueWriteRequest;
@@ -149,6 +150,51 @@ public class CoreLookupValueServiceImpl implements CoreLookupValueService {
 	}
 
 	@Override
+	public LookupTypeResponse createType(LookupTypeWriteRequest request) {
+		requireManageWriteAccess();
+		if (request == null) {
+			throw new InvalidRequestException("Please check the form and try again.");
+		}
+		requireText("Lookup Type", request.getLookupType(), 50);
+		requireMax("Lookup Name", request.getLookupName(), 240);
+		requireMax("Purpose", request.getPurpose(), 240);
+		requireMax("Language", request.getLanguage(), 30);
+
+		String type = request.getLookupType().trim();
+		Long tenantId = roleAccessService.resolveTenantIdForCurrentUser();
+		if (!repository.findVisibleRowsByLookupType(type, tenantId).isEmpty()) {
+			throw new InvalidRequestException("This lookup type already exists.");
+		}
+
+		String lookupName = StringUtils.hasText(request.getLookupName()) ? request.getLookupName().trim() : type;
+		String purpose = StringUtils.hasText(request.getPurpose()) ? request.getPurpose().trim() : lookupName;
+		String language = StringUtils.hasText(request.getLanguage()) ? request.getLanguage().trim() : "US";
+		String meaning = lookupName.length() > 80 ? lookupName.substring(0, 80) : lookupName;
+
+		CoreLookupValue header = new CoreLookupValue();
+		header.setLookupType(type);
+		header.setLookupTypeDesc(lookupName);
+		header.setLookupTypePurpose(purpose);
+		header.setLookupCode(CoreLookupValue.TYPE_HEADER_CODE);
+		header.setMeaning(meaning);
+		header.setDescription(purpose);
+		header.setLanguage(language);
+		header.setEnabledFlag("N");
+		header.setEditableFlag("Y");
+		header.setTenantId(tenantId);
+		header.setSourceLang(language.length() > 4 ? language.substring(0, 4) : language);
+
+		Long userId = currentUserService.requireCurrentUserId();
+		LocalDateTime now = LocalDateTime.now();
+		header.setCreatedBy(userId);
+		header.setCreationDate(now);
+		header.setLastUpdatedBy(userId);
+		header.setLastUpdateDate(now);
+		repository.save(header);
+		return new LookupTypeResponse(type, lookupName, purpose, true, 0);
+	}
+
+	@Override
 	@Transactional(readOnly = true)
 	public LookupValueResponse getValue(Long lookupValueId) {
 		return toValueResponse(requireValue(lookupValueId));
@@ -203,6 +249,9 @@ public class CoreLookupValueServiceImpl implements CoreLookupValueService {
 		validateWrite(request, false);
 
 		CoreLookupValue existing = requireValue(lookupValueId);
+		if (CoreLookupValue.TYPE_HEADER_CODE.equals(existing.getLookupCode())) {
+			throw new ResourceNotFoundException("Lookup value was not found.");
+		}
 		LookupTypeResponse typeInfo = getType(existing.getLookupType());
 		if (!typeInfo.isEditable()) {
 			throw new ForbiddenException("This lookup type cannot be edited.");
@@ -231,8 +280,12 @@ public class CoreLookupValueServiceImpl implements CoreLookupValueService {
 			throw new InvalidRequestException("Lookup value id is required.");
 		}
 		Long tenantId = roleAccessService.resolveTenantIdForCurrentUser();
-		return repository.findVisibleById(lookupValueId, tenantId)
+		CoreLookupValue row = repository.findVisibleById(lookupValueId, tenantId)
 				.orElseThrow(() -> new ResourceNotFoundException("Lookup value was not found."));
+		if (CoreLookupValue.TYPE_HEADER_CODE.equals(row.getLookupCode())) {
+			throw new ResourceNotFoundException("Lookup value was not found.");
+		}
+		return row;
 	}
 
 	private void requireManageWriteAccess() {
@@ -281,6 +334,9 @@ public class CoreLookupValueServiceImpl implements CoreLookupValueService {
 			throw new InvalidRequestException("Lookup type is required.");
 		}
 		requireText("Lookup Code", request.getLookupCode(), 50);
+		if (CoreLookupValue.TYPE_HEADER_CODE.equalsIgnoreCase(request.getLookupCode().trim())) {
+			throw new InvalidRequestException("This lookup code is reserved.");
+		}
 		requireText("Meaning", request.getMeaning(), 80);
 		requireText("Description", request.getDescription(), 240);
 		requireText("Language", request.getLanguage(), 30);

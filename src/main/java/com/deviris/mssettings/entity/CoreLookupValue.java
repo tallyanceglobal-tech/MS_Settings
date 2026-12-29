@@ -97,6 +97,9 @@ public class CoreLookupValue {
 	@Column(name = "last_updated_by")
 	private Long lastUpdatedBy;
 
+	/** Hidden header row used so a lookup type can exist before it has values. */
+	public static final String TYPE_HEADER_CODE = "__TYPE__";
+
 	@Column(name = "lookup_code", length = 50)
 	private String lookupCode;
 

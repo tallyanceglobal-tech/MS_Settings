@@ -1,6 +1,7 @@
 package com.deviris.mssettings.controller;
 
 import com.deviris.mssettings.dto.LookupTypeResponse;
+import com.deviris.mssettings.dto.LookupTypeWriteRequest;
 import com.deviris.mssettings.dto.LookupTypesResponse;
 import com.deviris.mssettings.dto.LookupValueResponse;
 import com.deviris.mssettings.dto.LookupValueWriteRequest;
@@ -66,6 +67,24 @@ class CoreLookupValueControllerTest {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data[0].lookupType").value("ACCOUNTING_ENTRY_STATUS"))
 				.andExpect(jsonPath("$.data[0].valueCount").value(5));
+	}
+
+	@Test
+	void createType_internal() throws Exception {
+		LookupTypeWriteRequest request = new LookupTypeWriteRequest();
+		request.setLookupType("PAYMENT_MODE");
+		request.setLookupName("Payment Mode");
+		request.setPurpose("Payment Mode");
+		LookupTypeResponse created = new LookupTypeResponse("PAYMENT_MODE", "Payment Mode", "Payment Mode", true, 0);
+		when(coreLookupValueService.createType(any(LookupTypeWriteRequest.class))).thenReturn(created);
+
+		mockMvc.perform(post("/api/internal/v1/lookup-types")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(request)))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.lookupType").value("PAYMENT_MODE"))
+				.andExpect(jsonPath("$.lookupName").value("Payment Mode"))
+				.andExpect(jsonPath("$.valueCount").value(0));
 	}
 
 	@Test

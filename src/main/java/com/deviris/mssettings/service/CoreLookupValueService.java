@@ -1,6 +1,7 @@
 package com.deviris.mssettings.service;
 
 import com.deviris.mssettings.dto.LookupTypeResponse;
+import com.deviris.mssettings.dto.LookupTypeWriteRequest;
 import com.deviris.mssettings.dto.LookupTypesResponse;
 import com.deviris.mssettings.dto.LookupValueResponse;
 import com.deviris.mssettings.dto.LookupValueWriteRequest;
@@ -13,6 +14,8 @@ public interface CoreLookupValueService {
 	LookupTypesResponse listTypes(String search, int page, int size);
 
 	LookupTypeResponse getType(String lookupType);
+
+	LookupTypeResponse createType(LookupTypeWriteRequest request);
 
 	LookupValueResponse getValue(Long lookupValueId);
 

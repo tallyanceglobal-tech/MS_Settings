@@ -117,7 +117,7 @@ public class PermissionFilter extends OncePerRequestFilter {
 		if (!"POST".equalsIgnoreCase(method) && !"PUT".equalsIgnoreCase(method)) {
 			return false;
 		}
-		return path.contains("/lookup-values");
+		return path.contains("/lookup-values") || path.contains("/lookup-types");
 	}
 
 	private CoreSettingMenu findCoreLookupMenu(List<CoreSettingMenu> menus) {

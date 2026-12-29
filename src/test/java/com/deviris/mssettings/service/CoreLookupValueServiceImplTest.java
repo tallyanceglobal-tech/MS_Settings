@@ -1,5 +1,7 @@
 package com.deviris.mssettings.service;
 
+import com.deviris.mssettings.dto.LookupTypeResponse;
+import com.deviris.mssettings.dto.LookupTypeWriteRequest;
 import com.deviris.mssettings.dto.LookupTypesResponse;
 import com.deviris.mssettings.dto.LookupValueResponse;
 import com.deviris.mssettings.dto.LookupValueWriteRequest;
@@ -168,6 +170,42 @@ class CoreLookupValueServiceImplTest {
 
 		assertThatThrownBy(() -> service.updateValue(99L, writeRequest("YES_NO", "Y", "Yes", "Yes", "US", 3L)))
 				.isInstanceOf(ResourceNotFoundException.class);
+	}
+
+	@Test
+	void createType_insertsHeaderRow() {
+		stubWritableMenu();
+		when(currentUserService.requireCurrentUserId()).thenReturn(9L);
+		when(repository.findVisibleRowsByLookupType("PAYMENT_MODE", 200L)).thenReturn(List.of());
+		when(repository.save(any(CoreLookupValue.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+		LookupTypeWriteRequest request = new LookupTypeWriteRequest();
+		request.setLookupType("PAYMENT_MODE");
+		request.setLookupName("Payment Mode");
+		request.setPurpose("How a customer pays");
+
+		LookupTypeResponse created = service.createType(request);
+
+		assertThat(created.getLookupType()).isEqualTo("PAYMENT_MODE");
+		assertThat(created.getLookupName()).isEqualTo("Payment Mode");
+		assertThat(created.getPurpose()).isEqualTo("How a customer pays");
+		assertThat(created.isEditable()).isTrue();
+		assertThat(created.getValueCount()).isEqualTo(0);
+	}
+
+	@Test
+	void createType_rejectsDuplicate() {
+		stubWritableMenu();
+		when(repository.findVisibleRowsByLookupType("YES_NO", 200L))
+				.thenReturn(List.of(value(1L, "YES_NO", "Y", "Yes")));
+
+		LookupTypeWriteRequest request = new LookupTypeWriteRequest();
+		request.setLookupType("YES_NO");
+
+		assertThatThrownBy(() -> service.createType(request))
+				.isInstanceOf(InvalidRequestException.class)
+				.hasMessageContaining("already exists");
+		verify(repository, never()).save(any());
 	}
 
 	@Test
