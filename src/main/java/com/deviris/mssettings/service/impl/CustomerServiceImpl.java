@@ -1,11 +1,13 @@
 package com.deviris.mssettings.service.impl;
 
 import com.deviris.mssettings.entity.CustAccount;
+import com.deviris.mssettings.entity.CustAcctContact;
 import com.deviris.mssettings.entity.CustAcctSite;
 import com.deviris.mssettings.exception.InvalidRequestException;
 import com.deviris.mssettings.exception.ResourceNotFoundException;
 import com.deviris.mssettings.mapper.EntityCopyHelper;
 import com.deviris.mssettings.repository.CustAccountRepository;
+import com.deviris.mssettings.repository.CustAcctContactRepository;
 import com.deviris.mssettings.repository.CustAcctSiteRepository;
 import com.deviris.mssettings.service.CustomerService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -15,6 +17,7 @@ import org.springframework.util.StringUtils;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Locale;
 
 @Service
 @Transactional
@@ -26,10 +29,25 @@ public class CustomerServiceImpl implements CustomerService {
 	@Autowired
 	private CustAcctSiteRepository custAcctSiteRepository;
 
+	@Autowired
+	private CustAcctContactRepository custAcctContactRepository;
+
 	@Override
 	@Transactional(readOnly = true)
 	public List<CustAccount> getAllCustomers() {
-		return custAccountRepository.findAll();
+		return listCustomers(null, null, null);
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public List<CustAccount> listCustomers(String search, Long custAccountId, String accountNumber) {
+		return custAccountRepository.findAll().stream()
+				.filter(row -> custAccountId == null || custAccountId.equals(row.getCustAccountId()))
+				.filter(row -> !StringUtils.hasText(accountNumber)
+						|| accountNumber.trim().equalsIgnoreCase(nullToEmpty(row.getAccountNumber())))
+				.filter(row -> matchesSearch(search, row.getAccountNumber(), row.getAccountName(),
+						row.getCustAccountId() == null ? null : String.valueOf(row.getCustAccountId())))
+				.toList();
 	}
 
 	@Override
@@ -81,10 +99,72 @@ public class CustomerServiceImpl implements CustomerService {
 
 	@Override
 	@Transactional(readOnly = true)
-	public CustAccount getCustomerAccountBySiteId(Long siteId) {
-		CustAcctSite site = custAcctSiteRepository.findById(siteId)
+	public List<CustAcctSite> getAllSites() {
+		return listSites(null, null);
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public List<CustAcctSite> listSites(Long custAccountId, String search) {
+		List<CustAcctSite> rows = custAccountId == null
+				? custAcctSiteRepository.findAll()
+				: custAcctSiteRepository.findByCustAccountId(custAccountId);
+		return rows.stream()
+				.filter(row -> matchesSearch(search, row.getSiteName(), row.getSiteNumber(), row.getPurpose(),
+						row.getCustAcctSiteId() == null ? null : String.valueOf(row.getCustAcctSiteId())))
+				.toList();
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public CustAcctSite getSite(Long siteId) {
+		return custAcctSiteRepository.findById(siteId)
 				.orElseThrow(() -> new ResourceNotFoundException("Customer site not found for id=" + siteId));
-		return getCustomer(site.getCustAccountId());
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public CustAccount getCustomerAccountBySiteId(Long siteId) {
+		return getCustomer(getSite(siteId).getCustAccountId());
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public List<CustAcctContact> getAllContacts() {
+		return listContacts(null, null, null);
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public List<CustAcctContact> listContacts(Long custAccountId, Long custAcctSiteId, String search) {
+		List<CustAcctContact> rows;
+		if (custAccountId != null && custAcctSiteId != null) {
+			rows = custAcctContactRepository.findByCustAccountIdAndCustAcctSiteId(custAccountId, custAcctSiteId);
+		} else if (custAccountId != null) {
+			rows = custAcctContactRepository.findByCustAccountId(custAccountId);
+		} else if (custAcctSiteId != null) {
+			rows = custAcctContactRepository.findByCustAcctSiteId(custAcctSiteId);
+		} else {
+			rows = custAcctContactRepository.findAll();
+		}
+		return rows.stream()
+				.filter(row -> matchesSearch(search, row.getContactName(), row.getEmailAddress(), row.getRoleType(),
+						row.getContactId() == null ? null : String.valueOf(row.getContactId())))
+				.toList();
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public CustAcctContact getContact(Long contactId) {
+		return custAcctContactRepository.findById(contactId)
+				.orElseThrow(() -> new ResourceNotFoundException("Customer contact not found for id=" + contactId));
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public List<CustAcctContact> getContactsByCustomerId(Long customerId) {
+		getCustomer(customerId);
+		return custAcctContactRepository.findByCustAccountId(customerId);
 	}
 
 	private void validateForWrite(CustAccount account, boolean creating) {
@@ -105,12 +185,31 @@ public class CustomerServiceImpl implements CustomerService {
 		requireMaxLength("origSystemReference", account.getOrigSystemReference(), 240);
 		requireMaxLength("origSystemReferenceValue", account.getOrigSystemReferenceValue(), 250);
 		requireMaxLength("billingApplId", account.getBillingApplId(), 240);
-		requireMaxLength("ruleName", account.getRuleName(), 255);
 	}
 
 	private static void requireMaxLength(String field, String value, int max) {
 		if (value != null && value.length() > max) {
 			throw new InvalidRequestException(field + " exceeds max length of " + max);
 		}
+	}
+
+	private static boolean matchesSearch(String search, String... values) {
+		if (!StringUtils.hasText(search)) {
+			return true;
+		}
+		String needle = search.trim().toLowerCase(Locale.ROOT);
+		if (values == null) {
+			return false;
+		}
+		for (String value : values) {
+			if (value != null && value.toLowerCase(Locale.ROOT).contains(needle)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static String nullToEmpty(String value) {
+		return value == null ? "" : value;
 	}
 }

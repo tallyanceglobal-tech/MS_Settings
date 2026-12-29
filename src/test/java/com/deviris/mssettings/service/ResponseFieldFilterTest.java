@@ -84,6 +84,11 @@ class ResponseFieldFilterTest {
 	}
 
 	@Test
+	void emptyListWithFieldsReturnsEmptyList() {
+		assertThat(filter.apply(List.of(), "contactId,contactName")).isEqualTo(List.of());
+	}
+
+	@Test
 	void validateKnownRejectsUnknownDynamicField() {
 		assertThatThrownBy(() -> filter.validateKnown(List.of("missing"), Set.of("username", "email", "id")))
 				.isInstanceOf(InvalidRequestException.class)

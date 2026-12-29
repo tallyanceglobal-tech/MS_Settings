@@ -1,10 +1,12 @@
 package com.deviris.mssettings.service;
 
 import com.deviris.mssettings.entity.CustAccount;
+import com.deviris.mssettings.entity.CustAcctContact;
 import com.deviris.mssettings.entity.CustAcctSite;
 import com.deviris.mssettings.exception.InvalidRequestException;
 import com.deviris.mssettings.exception.ResourceNotFoundException;
 import com.deviris.mssettings.repository.CustAccountRepository;
+import com.deviris.mssettings.repository.CustAcctContactRepository;
 import com.deviris.mssettings.repository.CustAcctSiteRepository;
 import com.deviris.mssettings.service.impl.CustomerServiceImpl;
 import org.junit.jupiter.api.Test;
@@ -31,6 +33,9 @@ class CustomerServiceImplTest {
 	@Mock
 	private CustAcctSiteRepository custAcctSiteRepository;
 
+	@Mock
+	private CustAcctContactRepository custAcctContactRepository;
+
 	@InjectMocks
 	private CustomerServiceImpl service;
 
@@ -41,6 +46,32 @@ class CustomerServiceImplTest {
 		when(custAccountRepository.findAll()).thenReturn(List.of(account));
 
 		assertThat(service.getAllCustomers()).hasSize(1);
+	}
+
+	@Test
+	void listCustomers_filtersBySearch() {
+		CustAccount match = new CustAccount();
+		match.setCustAccountId(3L);
+		match.setAccountNumber("ABC Customer");
+		match.setAccountName("ABC Account");
+		CustAccount other = new CustAccount();
+		other.setCustAccountId(4L);
+		other.setAccountNumber("ZZ");
+		other.setAccountName("Other");
+		when(custAccountRepository.findAll()).thenReturn(List.of(match, other));
+
+		assertThat(service.listCustomers("abc", null, null)).containsExactly(match);
+	}
+
+	@Test
+	void listSites_filtersByCustomer() {
+		CustAcctSite site = new CustAcctSite();
+		site.setCustAcctSiteId(1L);
+		site.setCustAccountId(3L);
+		site.setSiteName("HYD");
+		when(custAcctSiteRepository.findByCustAccountId(3L)).thenReturn(List.of(site));
+
+		assertThat(service.listSites(3L, null)).containsExactly(site);
 	}
 
 	@Test
@@ -187,5 +218,41 @@ class CustomerServiceImplTest {
 		assertThatThrownBy(() -> service.getCustomerAccountBySiteId(404L))
 				.isInstanceOf(ResourceNotFoundException.class)
 				.hasMessageContaining("site");
+	}
+
+	@Test
+	void getAllContacts_returnsList() {
+		CustAcctContact contact = new CustAcctContact();
+		contact.setContactId(8L);
+		when(custAcctContactRepository.findAll()).thenReturn(List.of(contact));
+
+		assertThat(service.getAllContacts()).hasSize(1);
+	}
+
+	@Test
+	void getContact_notFound() {
+		when(custAcctContactRepository.findById(404L)).thenReturn(Optional.empty());
+
+		assertThatThrownBy(() -> service.getContact(404L))
+				.isInstanceOf(ResourceNotFoundException.class)
+				.hasMessageContaining("contact");
+	}
+
+	@Test
+	void getContactsByCustomerId_returnsContacts() {
+		CustAccount account = new CustAccount();
+		account.setCustAccountId(3L);
+		CustAcctContact contact = new CustAcctContact();
+		contact.setContactId(8L);
+		contact.setCustAccountId(3L);
+		contact.setContactName("Pat");
+
+		when(custAccountRepository.findById(3L)).thenReturn(Optional.of(account));
+		when(custAcctContactRepository.findByCustAccountId(3L)).thenReturn(List.of(contact));
+
+		List<CustAcctContact> contacts = service.getContactsByCustomerId(3L);
+
+		assertThat(contacts).hasSize(1);
+		assertThat(contacts.get(0).getContactName()).isEqualTo("Pat");
 	}
 }

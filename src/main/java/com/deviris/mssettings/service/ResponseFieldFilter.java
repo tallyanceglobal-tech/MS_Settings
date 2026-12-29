@@ -48,6 +48,9 @@ public class ResponseFieldFilter {
 			return body;
 		}
 		if (body instanceof List<?> list) {
+			if (list.isEmpty()) {
+				return List.of();
+			}
 			List<Map<String, Object>> maps = new ArrayList<>();
 			Set<String> known = new LinkedHashSet<>();
 			for (Object item : list) {

@@ -59,6 +59,9 @@ public class UiConfigDetail {
 	@Column(name = "lov_value", length = 150)
 	private String lovValue;
 
+	@Column(name = "dependent_on", length = 3000)
+	private String dependentOn;
+
 	@Column(name = "attribute_json")
 	private String attributeJson;
 

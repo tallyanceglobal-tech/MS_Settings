@@ -3,9 +3,11 @@ package com.deviris.mssettings.controller;
 import com.deviris.mssettings.entity.CustAccount;
 import com.deviris.mssettings.entity.CustAcctSite;
 import com.deviris.mssettings.exception.ApiExceptionHandler;
+import com.deviris.mssettings.entity.CustAcctContact;
 import com.deviris.mssettings.security.AuthTokenService;
 import com.deviris.mssettings.service.CustomerService;
 import com.deviris.mssettings.service.MenuCatalogService;
+import com.deviris.mssettings.service.ResponseFieldFilter;
 import com.deviris.mssettings.service.RoleAccessService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -31,7 +33,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @WebMvcTest(CustomerController.class)
 @AutoConfigureMockMvc(addFilters = false)
-@Import(ApiExceptionHandler.class)
+@Import({ ApiExceptionHandler.class, ResponseFieldFilter.class })
 class CustomerControllerTest {
 
 	@Autowired
@@ -57,7 +59,7 @@ class CustomerControllerTest {
 		CustAccount account = new CustAccount();
 		account.setCustAccountId(1L);
 		account.setAccountNumber("C-1001");
-		when(customerService.getAllCustomers()).thenReturn(List.of(account));
+		when(customerService.listCustomers(null, null, null)).thenReturn(List.of(account));
 
 		mockMvc.perform(get("/api/external/v1/customers"))
 				.andExpect(status().isOk())
@@ -148,6 +150,35 @@ class CustomerControllerTest {
 		mockMvc.perform(get("/api/external/v1/customers/404/sites"))
 				.andExpect(status().isNotFound())
 				.andExpect(jsonPath("$.message").value("Customer not found for id=404"));
+	}
+
+	@Test
+	void getAll_fieldsProjection() throws Exception {
+		CustAccount account = new CustAccount();
+		account.setCustAccountId(1L);
+		account.setAccountNumber("C-1001");
+		account.setAccountName("Acme");
+		when(customerService.listCustomers(null, null, null)).thenReturn(List.of(account));
+
+		mockMvc.perform(get("/api/external/v1/customers").param("fields", "accountNumber,accountName"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$[0].accountNumber").value("C-1001"))
+				.andExpect(jsonPath("$[0].accountName").value("Acme"))
+				.andExpect(jsonPath("$[0].custAccountId").doesNotExist());
+	}
+
+	@Test
+	void getContactsByCustomerId() throws Exception {
+		CustAcctContact contact = new CustAcctContact();
+		contact.setContactId(8L);
+		contact.setCustAccountId(3L);
+		contact.setContactName("Pat");
+		when(customerService.getContactsByCustomerId(3L)).thenReturn(List.of(contact));
+
+		mockMvc.perform(get("/api/internal/v1/customers/3/contacts"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$[0].contactName").value("Pat"))
+				.andExpect(jsonPath("$[0].custAccountId").value(3));
 	}
 
 	@Test
