@@ -316,12 +316,14 @@ public class DynamicEntityServiceImpl implements DynamicEntityService {
 		String tableName = entityTableResolver.resolveTable(config);
 		TableSchema schema = tableSchemaService.load(tableName);
 		List<Map<String, Object>> fields = flattenFields(config);
+		String parentLink = parentLinkColumn(config, schema);
 		List<TreatableField> treatable = new ArrayList<>();
 		for (Map<String, Object> field : fields) {
-			if (!EntityFieldRules.isTreatable(field)) {
+			String dbName = EntityFieldRules.asString(field.get("dbName"));
+			boolean linksToParent = parentLink != null && dbName != null && parentLink.equalsIgnoreCase(dbName);
+			if (!linksToParent && !EntityFieldRules.isTreatable(field)) {
 				continue;
 			}
-			String dbName = EntityFieldRules.asString(field.get("dbName"));
 			if (dbName == null) {
 				continue;
 			}
@@ -340,6 +342,32 @@ public class DynamicEntityServiceImpl implements DynamicEntityService {
 			throw new InvalidRequestException("This form cannot be saved right now.");
 		}
 		return new ResolvedEntity(config, schema, fields, treatable);
+	}
+
+	/**
+	 * The column that ties a child record to its parent (for example order_lines_all.order_id).
+	 * The UI fills it from the parent record, so it is saved even when the field is hidden in ui_config.
+	 */
+	private String parentLinkColumn(Map<String, Object> config, TableSchema schema) {
+		String parentEntity = EntityFieldRules.asString(config.get("parentEntity"));
+		if (parentEntity == null) {
+			return null;
+		}
+		try {
+			Object parentConfig = uiConfigCacheService.getUiConfig(null, parentEntity);
+			if (!(parentConfig instanceof Map<?, ?> parentMap)) {
+				return null;
+			}
+			@SuppressWarnings("unchecked")
+			String parentTable = entityTableResolver.resolveTable((Map<String, Object>) parentMap);
+			String parentId = tableSchemaService.load(parentTable).idColumn();
+			if (!schema.hasColumn(parentId) || parentId.equalsIgnoreCase(schema.idColumn())) {
+				return null;
+			}
+			return parentId;
+		} catch (RuntimeException ex) {
+			return null;
+		}
 	}
 
 	@SuppressWarnings("unchecked")
