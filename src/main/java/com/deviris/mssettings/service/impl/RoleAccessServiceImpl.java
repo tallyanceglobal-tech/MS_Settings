@@ -134,6 +134,24 @@ public class RoleAccessServiceImpl implements RoleAccessService {
 		return permissionNamesForCurrentUser().contains(perName.trim().toLowerCase(Locale.ROOT));
 	}
 
+	@Override
+	@Transactional(readOnly = true)
+	public boolean currentUserPermissionIsReadOnly(String perName) {
+		if (!StringUtils.hasText(perName)) {
+			return false;
+		}
+		String expected = perName.trim().toLowerCase(Locale.ROOT);
+		RoleAccessResponse access = getAccessForCurrentUser();
+		for (PermissionResponse permission : access.getPermissions()) {
+			if (permission.getPerName() != null
+					&& expected.equals(permission.getPerName().trim().toLowerCase(Locale.ROOT))) {
+				String readOnly = permission.getReadOnly();
+				return StringUtils.hasText(readOnly) && "Y".equalsIgnoreCase(readOnly.trim());
+			}
+		}
+		return false;
+	}
+
 	private Long resolveTenantId(CoreUser user, List<CoreRolePermission> links, CoreRole role) {
 		if (isAssignedTenant(user.getTenantId())) {
 			return user.getTenantId();

@@ -1,29 +1,33 @@
 package com.deviris.mssettings.dto;
 
 import java.util.List;
-import java.util.Map;
 
 public class LookupValuesResponse {
 
 	private String lookupType;
+	private String lookupName;
+	private String purpose;
+	private boolean editable;
+	private long valueCount;
 	private int page;
 	private int size;
 	private long totalElements;
 	private int totalPages;
 	private long count;
-	private List<Map<String, Object>> data;
+	private List<?> data;
 
 	public LookupValuesResponse() {
 	}
 
 	public LookupValuesResponse(String lookupType, int page, int size, long totalElements, int totalPages,
-			List<Map<String, Object>> data) {
+			List<?> data) {
 		this.lookupType = lookupType;
 		this.page = page;
 		this.size = size;
 		this.totalElements = totalElements;
 		this.totalPages = totalPages;
 		this.count = data == null ? 0 : data.size();
+		this.valueCount = totalElements;
 		this.data = data;
 	}
 
@@ -33,6 +37,38 @@ public class LookupValuesResponse {
 
 	public void setLookupType(String lookupType) {
 		this.lookupType = lookupType;
+	}
+
+	public String getLookupName() {
+		return lookupName;
+	}
+
+	public void setLookupName(String lookupName) {
+		this.lookupName = lookupName;
+	}
+
+	public String getPurpose() {
+		return purpose;
+	}
+
+	public void setPurpose(String purpose) {
+		this.purpose = purpose;
+	}
+
+	public boolean isEditable() {
+		return editable;
+	}
+
+	public void setEditable(boolean editable) {
+		this.editable = editable;
+	}
+
+	public long getValueCount() {
+		return valueCount;
+	}
+
+	public void setValueCount(long valueCount) {
+		this.valueCount = valueCount;
 	}
 
 	public int getPage() {
@@ -75,11 +111,11 @@ public class LookupValuesResponse {
 		this.count = count;
 	}
 
-	public List<Map<String, Object>> getData() {
+	public List<?> getData() {
 		return data;
 	}
 
-	public void setData(List<Map<String, Object>> data) {
+	public void setData(List<?> data) {
 		this.data = data;
 	}
 }

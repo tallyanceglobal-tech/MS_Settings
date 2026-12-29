@@ -15,4 +15,6 @@ public interface RoleAccessService {
 	Long resolveTenantIdForCurrentUser();
 
 	boolean currentUserHasPermission(String perName);
+
+	boolean currentUserPermissionIsReadOnly(String perName);
 }

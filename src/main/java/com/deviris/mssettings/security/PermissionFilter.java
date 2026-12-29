@@ -77,6 +77,12 @@ public class PermissionFilter extends OncePerRequestFilter {
 			List<CoreSettingMenu> menus = menuCatalogService.menusForTenant(tenantId);
 
 			CoreSettingMenu matched = matchMenu(path, request.getParameter("entityName"), menus);
+			if (isLookupManageWrite(path, request.getMethod())) {
+				CoreSettingMenu lookupMenu = findCoreLookupMenu(menus);
+				if (lookupMenu != null) {
+					matched = lookupMenu;
+				}
+			}
 			if (matched != null && StringUtils.hasText(matched.getPerName())
 					&& !permissions.contains(matched.getPerName().trim().toLowerCase(Locale.ROOT))) {
 				writeForbidden(response, "Permission denied for this resource.");
@@ -105,6 +111,33 @@ public class PermissionFilter extends OncePerRequestFilter {
 		return path.startsWith("/api/")
 				&& !path.startsWith("/api-docs")
 				&& !path.startsWith("/swagger");
+	}
+
+	private boolean isLookupManageWrite(String path, String method) {
+		if (!"POST".equalsIgnoreCase(method) && !"PUT".equalsIgnoreCase(method)) {
+			return false;
+		}
+		return path.contains("/lookup-values");
+	}
+
+	private CoreSettingMenu findCoreLookupMenu(List<CoreSettingMenu> menus) {
+		CoreSettingMenu fallback = null;
+		for (CoreSettingMenu menu : menus) {
+			if (menu == null || !StringUtils.hasText(menu.getUiName())) {
+				continue;
+			}
+			String normalized = menu.getUiName().replaceAll("[^A-Za-z0-9]", "").toLowerCase(Locale.ROOT);
+			if (normalized.contains("core") && normalized.contains("lookup")) {
+				return menu;
+			}
+			if (fallback == null && (normalized.equals("lookup")
+					|| normalized.equals("lookups")
+					|| normalized.equals("managelookups")
+					|| normalized.equals("managelookup"))) {
+				fallback = menu;
+			}
+		}
+		return fallback;
 	}
 
 	private CoreSettingMenu matchMenu(String path, String entityName, List<CoreSettingMenu> menus) {
