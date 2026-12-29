@@ -6,6 +6,7 @@ import com.deviris.mssettings.entity.UiConfigEntity;
 import com.deviris.mssettings.repository.UiConfigDetailRepository;
 import com.deviris.mssettings.repository.UiConfigEntityRepository;
 import com.deviris.mssettings.repository.UiConfigRepository;
+import com.deviris.mssettings.service.EntityFieldRules;
 import com.deviris.mssettings.service.UiConfigJsonBuilder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -146,6 +147,8 @@ public class UiConfigJsonBuilderImpl implements UiConfigJsonBuilder {
 		json.put("lovValue", trimToNull(field.getLovValue()));
 		json.put("dependentOn", trimToNull(field.getDependentOn()));
 		json.put("attributeJson", trimToNull(field.getAttributeJson()));
+		json.put("defaultValue", EntityFieldRules.defaultValue(json));
+		json.put("disabled", EntityFieldRules.isReadOnly(json) ? "Y" : "N");
 		return json;
 	}
 

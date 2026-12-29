@@ -69,6 +69,23 @@ class EntityFieldRulesTest {
 	}
 
 	@Test
+	void readOnlyAndDefaultValueComeFromUiConfig() {
+		Map<String, Object> status = Map.of(
+				"javaName", "status",
+				"dbName", "status",
+				"visible", "Y",
+				"required", "Y",
+				"systemRestrict", "N",
+				"fieldType", "TEXT",
+				"attributeJson", "{\"defaultValue\":\"DRAFT\",\"disabled\":\"Y\"}");
+
+		assertThat(EntityFieldRules.isTreatable(status)).isTrue();
+		assertThat(EntityFieldRules.isReadOnly(status)).isTrue();
+		assertThat(EntityFieldRules.defaultValue(status)).isEqualTo("DRAFT");
+		assertThat(EntityFieldRules.isDisabled(status)).isFalse();
+	}
+
+	@Test
 	void passwordAndTwoFactorSecretAreSecrets() {
 		assertThat(EntityFieldRules.isSecret(Map.of("javaName", "password", "fieldType", "PASSWORD"))).isTrue();
 		assertThat(EntityFieldRules.isSecretName("twoFactorSecret")).isTrue();

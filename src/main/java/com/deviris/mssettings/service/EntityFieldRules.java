@@ -1,5 +1,7 @@
 package com.deviris.mssettings.service;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.util.StringUtils;
 
 import java.util.Locale;
@@ -43,6 +45,30 @@ public final class EntityFieldRules {
 
 	public static boolean isRequired(Map<String, Object> field) {
 		return flagYes(field.get("required")) || flagYes(field.get("isMandatory"));
+	}
+
+	/** Visible on the form, but the user cannot change it. Driven by ui-config, not systemRestrict. */
+	public static boolean isReadOnly(Map<String, Object> field) {
+		if (field == null) {
+			return false;
+		}
+		if (flagYes(field.get("disabled")) || Boolean.TRUE.equals(field.get("disabled"))) {
+			return true;
+		}
+		JsonNode node = attributeNode(field, "disabled");
+		return node != null && (node.asBoolean(false) || flagYes(node.asText()));
+	}
+
+	public static String defaultValue(Map<String, Object> field) {
+		if (field == null) {
+			return null;
+		}
+		String direct = asString(field.get("defaultValue"));
+		if (direct != null) {
+			return direct;
+		}
+		JsonNode node = attributeNode(field, "defaultValue");
+		return node == null || node.isNull() ? null : asString(node.asText());
 	}
 
 	public static boolean isPassword(Map<String, Object> field) {
@@ -156,8 +182,23 @@ public final class EntityFieldRules {
 		return text != null && "Y".equalsIgnoreCase(text);
 	}
 
+	private static final ObjectMapper ATTRIBUTE_MAPPER = new ObjectMapper();
+
 	private static final Pattern EMAIL_PATTERN = Pattern
 			.compile("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$");
+
+	private static JsonNode attributeNode(Map<String, Object> field, String key) {
+		String json = asString(field.get("attributeJson"));
+		if (json == null) {
+			return null;
+		}
+		try {
+			JsonNode root = ATTRIBUTE_MAPPER.readTree(json);
+			return root == null ? null : root.get(key);
+		} catch (Exception ex) {
+			return null;
+		}
+	}
 	private static final Pattern PHONE_PATTERN = Pattern.compile("^\\+?[0-9]+$");
 
 	private static boolean containsPassword(String value) {

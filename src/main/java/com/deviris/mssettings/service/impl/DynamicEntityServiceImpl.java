@@ -204,6 +204,7 @@ public class DynamicEntityServiceImpl implements DynamicEntityService {
 
 	private Object insertRow(ResolvedEntity entity, Map<String, Object> body) {
 		Map<String, BoundValue> values = bindWritableValues(entity, body, true, false);
+		applyConfiguredDefaults(entity, values);
 		applyInsertSystemColumns(entity, values);
 
 		List<String> columns = new ArrayList<>(values.keySet());
@@ -430,6 +431,18 @@ public class DynamicEntityServiceImpl implements DynamicEntityService {
 			Object raw = present ? lookupValue(request, field) : null;
 			boolean blank = EntityFieldValidator.isBlank(raw);
 
+			if (EntityFieldRules.isReadOnly(field.config)) {
+				if (!create) {
+					continue;
+				}
+				String defaultValue = EntityFieldRules.defaultValue(field.config);
+				if (defaultValue != null) {
+					raw = defaultValue;
+					present = true;
+					blank = false;
+				}
+			}
+
 			EntityFieldValidator.validate(field.config, raw, create, present, label(field), field.schema.maxLength());
 
 			if (!create && !present) {
@@ -450,6 +463,32 @@ public class DynamicEntityServiceImpl implements DynamicEntityService {
 			values.put(field.column, new BoundValue(converted));
 		}
 		return values;
+	}
+
+	/** On create, fill any ui-config defaultValue that the request left blank, including hidden fields. */
+	private void applyConfiguredDefaults(ResolvedEntity entity, Map<String, BoundValue> values) {
+		String idColumn = entity.schema.idColumn();
+		for (Map<String, Object> field : entity.fields) {
+			String defaultValue = EntityFieldRules.defaultValue(field);
+			if (defaultValue == null) {
+				continue;
+			}
+			String dbName = EntityFieldRules.asString(field.get("dbName"));
+			if (dbName == null) {
+				continue;
+			}
+			String column;
+			try {
+				column = TableSchemaService.requireIdentifier(dbName, "column");
+			} catch (InvalidRequestException ex) {
+				continue;
+			}
+			if (column.equals(idColumn) || !entity.schema.hasColumn(column) || values.containsKey(column)) {
+				continue;
+			}
+			TreatableField treatable = new TreatableField(field, column, entity.schema.column(column));
+			values.put(column, new BoundValue(convertAndValidate(treatable, defaultValue)));
+		}
 	}
 
 	private Object convertAndValidate(TreatableField field, Object raw) {
