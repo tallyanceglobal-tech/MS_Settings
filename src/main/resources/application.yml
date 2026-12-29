@@ -49,7 +49,7 @@ spring:
 
 auth:
   token-secret: ${AUTH_TOKEN_SECRET}
-  token-ttl-seconds: ${AUTH_TOKEN_TTL_SECONDS:900}
+  token-ttl-seconds: ${AUTH_TOKEN_TTL_SECONDS:259200}
   # Dynamic login form entityName that may be fetched before a token exists
   public-login-entity: ${AUTH_PUBLIC_LOGIN_ENTITY:USER_LOGIN}
 
