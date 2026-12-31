@@ -10,7 +10,11 @@ public interface ProductionService {
 
 	Map<String, Object> uoms(Long lineId);
 
-	Map<String, Object> raNumbers(Long lineId);
+	Map<String, Object> raNumbers(Long lineId, String scope);
+
+	Map<String, Object> fabricationSections(Long lineId, String search, Integer page, Integer size);
+
+	Map<String, Object> fabricationPreview(Map<String, Object> body);
 
 	Map<String, Object> lineContext(Long lineId);
 

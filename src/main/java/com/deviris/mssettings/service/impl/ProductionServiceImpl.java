@@ -36,6 +36,7 @@ public class ProductionServiceImpl implements ProductionService {
 	private static final String BUILDING = "attribute2_v";
 	private static final String YES = "Y";
 	private static final String NO = "N";
+	private static final String RA_PLACEHOLDER = "RA.NO";
 	private static final String KEY_FILTER = " AND COALESCE(TRIM(drawing_no), '') = ? AND UPPER(TRIM(COALESCE(mark_no, ''))) = ?";
 	private static final String LINE_SQL = """
 			SELECT l.line_id, l.order_id, l.line_number, l.line_type, l.line_type_desc, l.uom, l.data_module,
@@ -194,7 +195,7 @@ public class ProductionServiceImpl implements ProductionService {
 
 	@Override
 	@Transactional(readOnly = true)
-	public Map<String, Object> raNumbers(Long lineId) {
+	public Map<String, Object> raNumbers(Long lineId, String scope) {
 		if (lineId == null) {
 			return page(List.of(), 1, null);
 		}
@@ -203,15 +204,143 @@ public class ProductionServiceImpl implements ProductionService {
 		ModuleSetup module = configuredModule(line, tenantId);
 		String table = module.fabrication() ? module.qtyLogTable() : module.productionTable();
 		TableSchema schema = store.schema(table);
-		List<Map<String, Object>> rows = new ArrayList<>();
+		Set<String> seen = new LinkedHashSet<>();
 		for (Map<String, Object> row : jdbcTemplate.queryForList(
 				"SELECT ra_no FROM " + TableSchemaService.quote(table)
 						+ " WHERE line_id = ? AND tenant_id = ? AND ra_no IS NOT NULL GROUP BY ra_no ORDER BY MAX("
 						+ TableSchemaService.quote(schema.idColumn()) + ") DESC",
 				lineId, tenantId)) {
-			rows.add(Map.of("raNo", row.get("ra_no")));
+			seen.add(text(row.get("ra_no")));
+		}
+		if ("ENTRY".equalsIgnoreCase(text(scope)) && !module.fabrication() && StringUtils.hasText(module.sourceTable())) {
+			TableSchema pool = store.schema(module.sourceTable());
+			for (Map<String, Object> row : jdbcTemplate.queryForList(
+					"SELECT * FROM " + TableSchemaService.quote(pool.tableName())
+							+ " WHERE line_id = ? AND tenant_id = ? ORDER BY " + TableSchemaService.quote(pool.idColumn()) + " DESC",
+					lineId, tenantId)) {
+				String ra = poolRa(row);
+				if (StringUtils.hasText(ra)) {
+					seen.add(ra);
+				}
+			}
+		}
+		List<Map<String, Object>> rows = new ArrayList<>();
+		for (String ra : seen) {
+			if (StringUtils.hasText(ra)) {
+				rows.add(Map.of("raNo", ra));
+			}
 		}
 		return page(rows, 1, null);
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public Map<String, Object> fabricationSections(Long lineId, String search, Integer page, Integer size) {
+		if (lineId == null) {
+			return page(List.of(), page, size);
+		}
+		Long tenantId = tenant();
+		Line line = line(lineId, tenantId);
+		ModuleSetup module = fabricationModule(line, tenantId);
+		if (!StringUtils.hasText(module.sectionMasterTable())) {
+			return page(List.of(), page, size);
+		}
+		List<Object> args = new ArrayList<>(List.of(tenantId));
+		StringBuilder sql = new StringBuilder("SELECT code, MAX(name) AS name, MAX(wgt) AS wgt FROM ")
+				.append(TableSchemaService.quote(module.sectionMasterTable()))
+				.append(" WHERE (tenant_id = ? OR tenant_id IS NULL) AND COALESCE(TRIM(code), '') <> ''");
+		if (StringUtils.hasText(search)) {
+			sql.append(" AND (code ILIKE ? OR name ILIKE ?)");
+			String like = "%" + search.trim() + "%";
+			args.add(like);
+			args.add(like);
+		}
+		sql.append(" GROUP BY code ORDER BY code");
+		List<Map<String, Object>> rows = new ArrayList<>();
+		for (Map<String, Object> row : jdbcTemplate.queryForList(sql.toString(), args.toArray())) {
+			String code = text(row.get("code"));
+			String name = text(row.get("name"));
+			Map<String, Object> out = new LinkedHashMap<>();
+			out.put("code", code);
+			out.put("name", name);
+			out.put("wgt", row.get("wgt"));
+			out.put("label", StringUtils.hasText(name) ? code + " · " + name : code);
+			rows.add(out);
+		}
+		return page(rows, page, size == null ? 50 : size);
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public Map<String, Object> fabricationPreview(Map<String, Object> body) {
+		Long tenantId = tenant();
+		Map<String, Object> request = body == null ? Map.of() : body;
+		Line line = line(asLong(request.get("lineId")), tenantId);
+		ModuleSetup module = fabricationModule(line, tenantId);
+		String kind = setup.uomKind(line.uom(), tenantId);
+		MarkKey key = new MarkKey(null, text(request.get("drawingNo")), requireText(request.get("markNo"), "Mark No"));
+		TableSchema source = store.schema(module.sourceTable());
+		List<Map<String, Object>> sourceRows = sourceRows(module, source, line, key, tenantId, false);
+		if (sourceRows.isEmpty()) {
+			throw new ResourceNotFoundException("Mark " + key.mark() + " has no drawing entry rows.");
+		}
+		List<Column> columns = bomColumns(module, kind, tenantId);
+		Map<String, Column> editable = new LinkedHashMap<>();
+		for (Column column : columns) {
+			if (column.editable()) {
+				editable.put(column.field(), column);
+			}
+		}
+		Map<String, Map<String, Object>> requested = new HashMap<>();
+		for (Map<String, Object> item : asMaps(request.get("rows"))) {
+			requested.put(String.valueOf(asLong(item.get("entryId"))), asMap(item.get("values")));
+		}
+		List<Map<String, Object>> computed = new ArrayList<>();
+		List<Map<String, Object>> rows = new ArrayList<>();
+		for (Map<String, Object> src : sourceRows) {
+			String id = String.valueOf(src.get(source.idColumn()));
+			Map<String, Object> out = new LinkedHashMap<>(src);
+			Map<String, Object> values = requested.getOrDefault(id, Map.of());
+			List<String> changes = applyEdits(out, src, source, values, editable, module, tenantId);
+			if (!changes.isEmpty()) {
+				ProductionFormulas.recompute(out, kind);
+			}
+			computed.add(out);
+			Map<String, Object> row = new LinkedHashMap<>();
+			row.put("entryId", src.get(source.idColumn()));
+			for (Column column : columns) {
+				String db = ProductionFormulas.snake(column.field());
+				if (out.containsKey(db)) {
+					row.put(column.field(), out.get(db));
+				}
+			}
+			row.put("changes", changes);
+			row.put("previousSectionName", sectionChanged(src, out) ? src.get("session_name") : null);
+			rows.add(row);
+		}
+		BigDecimal markWeight = ProductionFormulas.markWeight(computed, kind);
+		Object rawQty = request.get("qty");
+		BigDecimal qty = rawQty == null || String.valueOf(rawQty).isBlank() ? BigDecimal.ZERO : num(rawQty);
+		Map<String, Object> result = new LinkedHashMap<>();
+		result.put("rows", rows);
+		result.put("markWeight", markWeight);
+		result.put("totalWeight", round(markWeight.multiply(qty)));
+		return result;
+	}
+
+	private static boolean sectionChanged(Map<String, Object> src, Map<String, Object> out) {
+		return !ProductionFormulas.same(src.get("line_type"), out.get("line_type"))
+				&& StringUtils.hasText(text(src.get("session_name")))
+				&& !ProductionFormulas.same(src.get("session_name"), out.get("session_name"));
+	}
+
+	private static String poolRa(Map<String, Object> row) {
+		String ra = text(row.get("ra_no"));
+		String lot = text(row.get("lot_number"));
+		if (StringUtils.hasText(lot) && (!StringUtils.hasText(ra) || RA_PLACEHOLDER.equalsIgnoreCase(ra.trim()))) {
+			return lot;
+		}
+		return ra;
 	}
 
 	@Override
@@ -535,15 +664,13 @@ public class ProductionServiceImpl implements ProductionService {
 				}
 				anyStage |= applyStages(out, stages, asMap(requestRow.get("stages")));
 				String userRemarks = text(requestRow.get("remarks"));
-				List<String> remarks = new ArrayList<>();
-				if (StringUtils.hasText(userRemarks)) {
-					remarks.add(userRemarks);
+				if (!StringUtils.hasText(userRemarks) && sectionChanged(src, out)) {
+					userRemarks = text(src.get("session_name"));
 				}
 				if (!changes.isEmpty()) {
-					remarks.add("Edited: " + String.join("; ", changes));
 					rowChanges.add(String.valueOf(src.get(source.idColumn())) + ": " + String.join("; ", changes));
 				}
-				out.put("remarks", remarks.isEmpty() ? null : String.join(" | ", remarks));
+				out.put("remarks", StringUtils.hasText(userRemarks) ? userRemarks.trim() : null);
 				out.put("edited_flag", changes.isEmpty() ? NO : YES);
 				out.put("source_entry_id", src.get(source.idColumn()));
 				outRows.add(out);
@@ -630,7 +757,7 @@ public class ProductionServiceImpl implements ProductionService {
 			out.put("poolId", row.get(pool.idColumn()));
 			out.put("buildingName", row.get("building_name"));
 			out.put("drawingNo", row.get("drawing_no"));
-			out.put("raNo", row.get("ra_no"));
+			out.put("raNo", poolRa(row));
 			out.put("markNo", row.get("mark_no"));
 			out.put("markWeight", round(num(row.get("mark_weight"))));
 			out.put("markQty", round(markQty));

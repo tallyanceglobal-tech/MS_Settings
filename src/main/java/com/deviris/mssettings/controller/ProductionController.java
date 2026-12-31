@@ -55,8 +55,10 @@ public class ProductionController {
 
 	@GetMapping("/ra-numbers")
 	@Operation(summary = "RA numbers already used for a service description")
-	public ResponseEntity<Map<String, Object>> raNumbers(@RequestParam(required = false) Long lineId) {
-		return ResponseEntity.ok(productionService.raNumbers(lineId));
+	public ResponseEntity<Map<String, Object>> raNumbers(
+			@RequestParam(required = false) Long lineId,
+			@RequestParam(required = false) String scope) {
+		return ResponseEntity.ok(productionService.raNumbers(lineId, scope));
 	}
 
 	@GetMapping("/line")
@@ -96,6 +98,22 @@ public class ProductionController {
 			@RequestParam(required = false) String drawingNo,
 			@RequestParam String markNo) {
 		return ResponseEntity.ok(productionService.fabricationBom(lineId, drawingNo, markNo));
+	}
+
+	@GetMapping("/fabrication/sections")
+	@Operation(summary = "Section codes from the section master of the fabrication module")
+	public ResponseEntity<Map<String, Object>> fabricationSections(
+			@RequestParam(required = false) Long lineId,
+			@RequestParam(required = false) String search,
+			@RequestParam(required = false) Integer page,
+			@RequestParam(required = false) Integer size) {
+		return ResponseEntity.ok(productionService.fabricationSections(lineId, search, page, size));
+	}
+
+	@PostMapping("/fabrication/preview")
+	@Operation(summary = "Recalculate the BOM rows and mark weight of one mark with unsaved edits")
+	public ResponseEntity<Map<String, Object>> fabricationPreview(@RequestBody Map<String, Object> body) {
+		return ResponseEntity.ok(productionService.fabricationPreview(body));
 	}
 
 	@DeleteMapping("/fabrication/bom/{entryId}")

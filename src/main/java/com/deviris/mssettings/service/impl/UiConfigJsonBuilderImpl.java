@@ -95,6 +95,7 @@ public class UiConfigJsonBuilderImpl implements UiConfigJsonBuilder {
 			bucket.prompt = firstNonBlank(tabRow.getPrompt(), tabRow.getDefaultPrompt(), tabName);
 			bucket.tabSeqNo = firstNonBlank(tabRow.getTabSeqNo(), bucket.tabSeqNo, "1");
 			bucket.visible = firstNonBlank(trimFlag(tabRow.getVisible()), "Y");
+			bucket.attributeJson = firstNonBlank(trimToNull(tabRow.getAttributeJson()), bucket.attributeJson);
 		}
 
 		List<UiConfigDetail> fieldRows = details.stream()
@@ -266,6 +267,7 @@ public class UiConfigJsonBuilderImpl implements UiConfigJsonBuilder {
 		private String prompt;
 		private String tabSeqNo;
 		private String visible;
+		private String attributeJson;
 		private final List<Map<String, Object>> fields = new ArrayList<>();
 
 		private TabBucket(String tabName) {
@@ -281,6 +283,9 @@ public class UiConfigJsonBuilderImpl implements UiConfigJsonBuilder {
 			json.put("prompt", prompt);
 			json.put("tabSeqNo", tabSeqNo);
 			json.put("visible", visible == null ? "Y" : visible);
+			if (attributeJson != null) {
+				json.put("attributeJson", attributeJson);
+			}
 			json.put("fields", fields);
 			return json;
 		}
