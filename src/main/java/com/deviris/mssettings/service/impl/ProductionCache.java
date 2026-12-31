@@ -28,6 +28,7 @@ public class ProductionCache {
 	private static final Duration VERSION_TTL = Duration.ofDays(30);
 	private static final String SECTIONS_KEY = "production:sections:";
 	private static final String REPORT_KEY = "report:order-status:";
+	private static final String REPORTS_KEY = "report:";
 	private static final String VERSION_KEY = "production:version:";
 
 	private final StringRedisTemplate redis;
@@ -46,6 +47,12 @@ public class ProductionCache {
 
 	public Map<String, Object> orderStatus(Long tenantId, String request, Supplier<Map<String, Object>> loader) {
 		String key = REPORT_KEY + tenantId + ":v" + version(tenantId) + ":" + digest(request);
+		return cached(key, REPORT_TTL, new TypeReference<Map<String, Object>>() {
+		}, loader);
+	}
+
+	public Map<String, Object> report(Long tenantId, String name, String request, Supplier<Map<String, Object>> loader) {
+		String key = REPORTS_KEY + name + ":" + tenantId + ":v" + version(tenantId) + ":" + digest(request);
 		return cached(key, REPORT_TTL, new TypeReference<Map<String, Object>>() {
 		}, loader);
 	}
