@@ -21,6 +21,7 @@ import java.util.Map;
 public class DrawingEntryLayoutServiceImpl implements DrawingEntryLayoutService {
 
 	static final String ALL = "ALL";
+	private static final java.util.Set<String> ENTRY_SECTIONS = java.util.Set.of("HEADER", "ROW");
 
 	@Autowired
 	private DrawingEntryLayoutRepository repository;
@@ -34,7 +35,9 @@ public class DrawingEntryLayoutServiceImpl implements DrawingEntryLayoutService 
 			throw new InvalidRequestException("Please choose a data module.");
 		}
 		Long tenantId = roleAccessService.resolveTenantIdForCurrentUser();
-		return resolveRows(repository.findForModule(dataModule.trim(), tenantId), uomKind, tenantId);
+		return resolveRows(repository.findForModule(dataModule.trim(), tenantId), uomKind, tenantId).stream()
+				.filter(row -> ENTRY_SECTIONS.contains(trim(row.getSection()).toUpperCase(Locale.ROOT)))
+				.toList();
 	}
 
 	static List<DrawingEntryLayout> resolveRows(List<DrawingEntryLayout> rows, String uomKind, Long tenantId) {
