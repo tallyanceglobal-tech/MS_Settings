@@ -35,12 +35,15 @@ public class ReportServiceImpl implements ReportService {
 	private final ProductionSetup setup;
 	private final ProductionStore store;
 	private final RoleAccessService roleAccessService;
+	private final ProductionCache cache;
 
 	public ReportServiceImpl(
 			JdbcTemplate jdbcTemplate,
 			ProductionSetup setup,
 			ProductionStore store,
-			RoleAccessService roleAccessService) {
+			RoleAccessService roleAccessService,
+			ProductionCache cache) {
+		this.cache = cache;
 		this.jdbcTemplate = jdbcTemplate;
 		this.setup = setup;
 		this.store = store;
@@ -112,6 +115,22 @@ public class ReportServiceImpl implements ReportService {
 		if (ids.isEmpty()) {
 			throw new InvalidRequestException("Select at least one work order.");
 		}
+		List<Object> stampArgs = new ArrayList<>();
+		stampArgs.add(tenantId);
+		stampArgs.addAll(ids);
+		stampArgs.add(tenantId);
+		stampArgs.addAll(ids);
+		Map<String, Object> stamp = jdbcTemplate.queryForMap(
+				"SELECT (SELECT COUNT(*) || ':' || COALESCE(MAX(last_update_date)::text, '') FROM order_lines_all"
+						+ " WHERE tenant_id = ? AND order_id IN (" + placeholders(ids.size()) + ")) AS lines,"
+						+ " (SELECT COALESCE(MAX(last_update_date)::text, '') FROM order_header_all"
+						+ " WHERE tenant_id = ? AND order_id IN (" + placeholders(ids.size()) + ")) AS headers",
+				stampArgs.toArray());
+		String request = ids + "|" + clientId + "|" + markTotals + "|" + stamp.get("lines") + "|" + stamp.get("headers");
+		return cache.orderStatus(tenantId, request, () -> buildOrderStatus(tenantId, clientId, ids, markTotals));
+	}
+
+	private Map<String, Object> buildOrderStatus(Long tenantId, Long clientId, List<Long> ids, boolean markTotals) {
 		List<Object> headerArgs = new ArrayList<>(List.of(tenantId));
 		headerArgs.addAll(ids);
 		String headerSql = hasCustomers()

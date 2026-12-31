@@ -54,13 +54,16 @@ public class ProductionServiceImpl implements ProductionService {
 	private final ProductionStore store;
 	private final RoleAccessService roleAccessService;
 	private final CurrentUserService currentUserService;
+	private final ProductionCache cache;
 
 	public ProductionServiceImpl(
 			JdbcTemplate jdbcTemplate,
 			ProductionSetup setup,
 			ProductionStore store,
 			RoleAccessService roleAccessService,
-			CurrentUserService currentUserService) {
+			CurrentUserService currentUserService,
+			ProductionCache cache) {
+		this.cache = cache;
 		this.jdbcTemplate = jdbcTemplate;
 		this.setup = setup;
 		this.store = store;
@@ -245,27 +248,15 @@ public class ProductionServiceImpl implements ProductionService {
 		if (!StringUtils.hasText(module.sectionMasterTable())) {
 			return page(List.of(), page, size);
 		}
-		List<Object> args = new ArrayList<>(List.of(tenantId));
-		StringBuilder sql = new StringBuilder("SELECT code, MAX(name) AS name, MAX(wgt) AS wgt FROM ")
-				.append(TableSchemaService.quote(module.sectionMasterTable()))
-				.append(" WHERE (tenant_id = ? OR tenant_id IS NULL) AND COALESCE(TRIM(code), '') <> ''");
-		if (StringUtils.hasText(search)) {
-			sql.append(" AND (code ILIKE ? OR name ILIKE ?)");
-			String like = "%" + search.trim() + "%";
-			args.add(like);
-			args.add(like);
-		}
-		sql.append(" GROUP BY code ORDER BY code");
+		String table = module.sectionMasterTable();
+		List<Map<String, Object>> all = cache.sections(tenantId, table, () -> loadSections(table, tenantId));
+		String query = StringUtils.hasText(search) ? search.trim().toLowerCase(Locale.ROOT) : null;
 		List<Map<String, Object>> rows = new ArrayList<>();
-		for (Map<String, Object> row : jdbcTemplate.queryForList(sql.toString(), args.toArray())) {
-			String code = text(row.get("code"));
-			String name = text(row.get("name"));
-			Map<String, Object> out = new LinkedHashMap<>();
-			out.put("code", code);
-			out.put("name", name);
-			out.put("wgt", row.get("wgt"));
-			out.put("label", StringUtils.hasText(name) ? code + " · " + name : code);
-			rows.add(out);
+		for (Map<String, Object> row : all) {
+			if (query == null || text(row.get("code")).toLowerCase(Locale.ROOT).contains(query)
+					|| text(row.get("name")).toLowerCase(Locale.ROOT).contains(query)) {
+				rows.add(row);
+			}
 		}
 		return page(rows, page, size == null ? 50 : size);
 	}
@@ -326,6 +317,25 @@ public class ProductionServiceImpl implements ProductionService {
 		result.put("markWeight", markWeight);
 		result.put("totalWeight", round(markWeight.multiply(qty)));
 		return result;
+	}
+
+	private List<Map<String, Object>> loadSections(String table, Long tenantId) {
+		List<Map<String, Object>> rows = new ArrayList<>();
+		for (Map<String, Object> row : jdbcTemplate.queryForList(
+				"SELECT code, MAX(name) AS name, MAX(wgt) AS wgt FROM " + TableSchemaService.quote(table)
+						+ " WHERE (tenant_id = ? OR tenant_id IS NULL) AND COALESCE(TRIM(code), '') <> ''"
+						+ " GROUP BY code ORDER BY code",
+				tenantId)) {
+			String code = text(row.get("code"));
+			String name = text(row.get("name"));
+			Map<String, Object> out = new LinkedHashMap<>();
+			out.put("code", code);
+			out.put("name", name);
+			out.put("wgt", row.get("wgt"));
+			out.put("label", StringUtils.hasText(name) ? code + " · " + name : code);
+			rows.add(out);
+		}
+		return rows;
 	}
 
 	private static boolean sectionChanged(Map<String, Object> src, Map<String, Object> out) {
@@ -472,6 +482,7 @@ public class ProductionServiceImpl implements ProductionService {
 		}
 		log("DELETE", line, module, module.productionTable(), null, new MarkKey(building, key.drawing(), key.mark()),
 				ra, qty, "Deleted production of mark " + key.mark() + " in RA " + ra, tenantId, userId);
+		cache.productionChanged(tenantId);
 		return Map.of("deleted", true, "qty", round(qty));
 	}
 
@@ -583,6 +594,7 @@ public class ProductionServiceImpl implements ProductionService {
 			store.update(source, sibling.get(source.idColumn()), change, userId);
 		}
 		log("DELETE", line, module, module.sourceTable(), entryId, key, null, null, details, tenantId, userId);
+		cache.productionChanged(tenantId);
 		return Map.of("deleted", true, "markWeight", markWeight);
 	}
 
@@ -730,6 +742,7 @@ public class ProductionServiceImpl implements ProductionService {
 		result.put("marks", marks.size());
 		result.put("rows", savedRows);
 		result.put("movedTo", movedTo);
+		cache.productionChanged(tenantId);
 		return result;
 	}
 
@@ -879,6 +892,7 @@ public class ProductionServiceImpl implements ProductionService {
 		result.put("marks", count);
 		result.put("qty", round(total));
 		result.put("movedTo", movedTo);
+		cache.productionChanged(tenantId);
 		return result;
 	}
 
