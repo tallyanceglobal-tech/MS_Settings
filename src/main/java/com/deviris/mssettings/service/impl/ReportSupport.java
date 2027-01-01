@@ -317,6 +317,32 @@ public class ReportSupport {
 		return out;
 	}
 
+	List<Map<String, Object>> sectionMaster(Long tenantId) {
+		ModuleSetup fab = fabricationModule(tenantId);
+		if (fab == null || !StringUtils.hasText(fab.sectionMasterTable()) || !usable(fab.sectionMasterTable(), "code", "name", "wgt")) {
+			return List.of();
+		}
+		String table = fab.sectionMasterTable();
+		return cache.sections(tenantId, table, () -> {
+			List<Map<String, Object>> rows = new ArrayList<>();
+			for (Map<String, Object> row : jdbcTemplate.queryForList(
+					"SELECT code, MAX(name) AS name, MAX(wgt) AS wgt FROM " + TableSchemaService.quote(table)
+							+ " WHERE (tenant_id = ? OR tenant_id IS NULL) AND COALESCE(TRIM(code), '') <> ''"
+							+ " GROUP BY code ORDER BY code",
+					tenantId)) {
+				String code = text(row.get("code"));
+				String name = text(row.get("name"));
+				Map<String, Object> out = new LinkedHashMap<>();
+				out.put("code", code);
+				out.put("name", name);
+				out.put("wgt", row.get("wgt"));
+				out.put("label", StringUtils.hasText(name) ? code + " · " + name : code);
+				rows.add(out);
+			}
+			return rows;
+		});
+	}
+
 	Map<String, Object> lookupRow(String type, String code, Long tenantId) {
 		for (Map<String, Object> row : lookup(type, tenantId)) {
 			if (ProductionSetup.upper(row.get("lookup_code")).equals(ProductionSetup.upper(code))) {

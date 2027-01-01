@@ -57,12 +57,14 @@ public class MaterialReports {
 		if (receipts != null) {
 			tables.add(receipts);
 		}
-		String request = orderId + "|" + receipts + "|" + header.visibleScrap() + "|" + header.invisibleScrap();
+		String request = orderId + "|" + receipts + "|" + header.visibleScrap() + "|" + header.invisibleScrap() + "|"
+				+ text(setup.get("attribute5")) + "|" + text(setup.get("attribute6")) + "|" + text(setup.get("attribute7"));
 		return support.report(tenantId, "material-requirement", request, List.of(header.orderId()), tables,
-				() -> buildRequirement(tenantId, header, fab, receipts));
+				() -> buildRequirement(tenantId, header, fab, receipts, setup));
 	}
 
-	private Map<String, Object> buildRequirement(Long tenantId, Header header, ModuleSetup fab, String receipts) {
+	private Map<String, Object> buildRequirement(Long tenantId, Header header, ModuleSetup fab, String receipts,
+			Map<String, Object> setup) {
 		Map<String, Section> sections = new TreeMap<>(ReportSupport::compareNatural);
 		if (fab != null && support.usable(fab.sourceTable(), "session_name", "total_item_weight", "marked_qty", "order_id", "tenant_id")) {
 			for (Map<String, Object> row : support.jdbc().queryForList(
@@ -73,7 +75,32 @@ public class MaterialReports {
 				section(sections, row.get("s")).drawing = r3(tonnes(num(row.get("w"))));
 			}
 		}
-		if (receipts != null && support.usable(receipts, "section", "qty", "order_id", "tenant_id")) {
+		List<String> receiptWords = ReportSupport.words(setup.get("attribute5"));
+		List<String> transferWords = ReportSupport.words(setup.get("attribute6"));
+		List<String> kgUoms = ReportSupport.words(setup.get("attribute7"));
+		if (receipts != null && !receiptWords.isEmpty()
+				&& support.usable(receipts, "section", "receipt_type", "uom", "qty", "order_id", "tenant_id")) {
+			Map<String, BigDecimal> net = new LinkedHashMap<>();
+			for (Map<String, Object> row : support.jdbc().queryForList(
+					"SELECT section AS s, LOWER(COALESCE(receipt_type, '')) AS rt, LOWER(COALESCE(uom, '')) AS u,"
+							+ " SUM(COALESCE(qty, 0)) AS q FROM " + TableSchemaService.quote(receipts)
+							+ " WHERE tenant_id = ? AND order_id = ? GROUP BY section, LOWER(COALESCE(receipt_type, '')),"
+							+ " LOWER(COALESCE(uom, ''))",
+					tenantId, header.orderId())) {
+				String type = text(row.get("rt"));
+				BigDecimal value = num(row.get("q"));
+				if (kgUoms.contains(text(row.get("u")))) {
+					value = tonnes(value);
+				}
+				String name = section(sections, row.get("s")).name;
+				if (matches(type, receiptWords)) {
+					net.merge(name, value, BigDecimal::add);
+				} else if (matches(type, transferWords)) {
+					net.merge(name, value.negate(), BigDecimal::add);
+				}
+			}
+			net.forEach((name, value) -> sections.get(name).received = r3(value));
+		} else if (receipts != null && support.usable(receipts, "section", "qty", "order_id", "tenant_id")) {
 			for (Map<String, Object> row : support.jdbc().queryForList(
 					"SELECT section AS s, SUM(qty) AS q FROM " + TableSchemaService.quote(receipts)
 							+ " WHERE tenant_id = ? AND order_id = ? GROUP BY section",
