@@ -70,6 +70,27 @@ public class ProductionCache {
 		bump(tenantId);
 	}
 
+	public void tableChanged(Long tenantId, String table) {
+		Runnable evict = () -> {
+			try {
+				redis.delete(SECTIONS_KEY + tenantId + ":" + table);
+			} catch (RuntimeException ex) {
+				log.warn("Could not evict sections cache: {}", ex.getMessage());
+			}
+			bump(tenantId);
+		};
+		if (TransactionSynchronizationManager.isSynchronizationActive()) {
+			TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+				@Override
+				public void afterCommit() {
+					evict.run();
+				}
+			});
+			return;
+		}
+		evict.run();
+	}
+
 	private void bump(Long tenantId) {
 		try {
 			String key = VERSION_KEY + tenantId;

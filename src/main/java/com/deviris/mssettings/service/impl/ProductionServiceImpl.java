@@ -112,7 +112,7 @@ public class ProductionServiceImpl implements ProductionService {
 
 	@Override
 	@Transactional(readOnly = true)
-	public Map<String, Object> workOrders(String search, Integer page, Integer size) {
+	public Map<String, Object> workOrders(String search, List<Long> clientIds, Integer page, Integer size) {
 		Long tenantId = tenant();
 		List<String> modules = configuredModules(tenantId);
 		if (modules.isEmpty()) {
@@ -128,6 +128,11 @@ public class ProductionServiceImpl implements ProductionService {
 				  AND EXISTS (SELECT 1 FROM order_lines_all l
 				              WHERE l.order_id = h.order_id AND l.tenant_id = ? AND UPPER(l.data_module) IN (""")
 				.append(placeholders(modules.size())).append("))");
+		List<Long> clients = clientIds == null ? List.of() : clientIds.stream().filter(Objects::nonNull).distinct().toList();
+		if (!clients.isEmpty()) {
+			sql.append(" AND h.bill_to_customer_id IN (").append(placeholders(clients.size())).append(")");
+			args.addAll(clients);
+		}
 		if (StringUtils.hasText(search)) {
 			sql.append(" AND CAST(h.order_number AS varchar) ILIKE ?");
 			args.add("%" + search.trim() + "%");
@@ -711,8 +716,11 @@ public class ProductionServiceImpl implements ProductionService {
 				store.insert(production, out, tenantId, userId);
 				savedRows++;
 			}
+			Object drawingEntryId = outRows.stream().map(row -> asLong(row.get("source_entry_id")))
+					.filter(Objects::nonNull).min(Long::compare).orElse(null);
 			String markRemarks = text(mark.get("remarks"));
 			Map<String, Object> logRow = new LinkedHashMap<>();
+			logRow.put("drawing_entry_id", drawingEntryId);
 			logRow.put("line_id", line.lineId());
 			logRow.put("order_id", line.orderId());
 			logRow.put("work_order", line.workOrder());
@@ -734,7 +742,7 @@ public class ProductionServiceImpl implements ProductionService {
 			}
 			log("SUBMIT", line, module, module.productionTable(), null, full, ra, qty,
 					"Produced " + ProductionFormulas.display(qty) + " of " + ProductionFormulas.display(markedQty), tenantId, userId);
-			String handedTo = handOver(line, module, ra, full, markWeight, qty, tenantId, userId);
+			String handedTo = handOver(line, module, ra, full, markWeight, qty, drawingEntryId, tenantId, userId);
 			movedTo = handedTo == null ? movedTo : handedTo;
 		}
 		Map<String, Object> result = new LinkedHashMap<>();
@@ -868,6 +876,7 @@ public class ProductionServiceImpl implements ProductionService {
 				out.put("data_module", module.name());
 				out.put("uom", line.uom());
 				out.put("parent_line_id", row.get("parent_line_id"));
+				out.put("drawing_entry_id", row.get("drawing_entry_id"));
 				out.put("source_module", row.get("source_module"));
 				store.insert(production, out, tenantId, userId);
 			}
@@ -879,7 +888,7 @@ public class ProductionServiceImpl implements ProductionService {
 			log("SUBMIT", line, module, module.productionTable(), poolId, key, ra, qty,
 					"Done " + ProductionFormulas.display(qty) + " of " + ProductionFormulas.display(markQty)
 							+ " from RA " + text(row.get("ra_no")), tenantId, userId);
-			String handedTo = handOver(line, module, ra, key, markWeight, qty, tenantId, userId);
+			String handedTo = handOver(line, module, ra, key, markWeight, qty, row.get("drawing_entry_id"), tenantId, userId);
 			movedTo = handedTo == null ? movedTo : handedTo;
 			total = total.add(qty);
 			count++;
@@ -932,7 +941,7 @@ public class ProductionServiceImpl implements ProductionService {
 	}
 
 	private String handOver(Line from, ModuleSetup fromModule, String ra, MarkKey key, BigDecimal markWeight,
-			BigDecimal qty, Long tenantId, Long userId) {
+			BigDecimal qty, Object drawingEntryId, Long tenantId, Long userId) {
 		if (from.targetLineId() == null || !positive(qty)) {
 			return null;
 		}
@@ -990,6 +999,7 @@ public class ProductionServiceImpl implements ProductionService {
 			out.put("data_module", targetModule.name());
 			out.put("uom", target.uom());
 			out.put("parent_line_id", from.lineId());
+			out.put("drawing_entry_id", drawingEntryId);
 			out.put("source_module", ProductionSetup.upper(from.dataModule()));
 			out.put("prefabricated_flag", NO);
 			out.put("remarks", "From " + fromModule.name() + " RA " + ra);

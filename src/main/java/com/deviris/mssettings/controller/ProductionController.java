@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
 import java.util.Map;
 
 @RestController
@@ -33,9 +34,10 @@ public class ProductionController {
 	@Operation(summary = "Work orders that have lines with production set up")
 	public ResponseEntity<Map<String, Object>> workOrders(
 			@RequestParam(required = false) String search,
+			@RequestParam(required = false) List<Long> clientIds,
 			@RequestParam(required = false) Integer page,
 			@RequestParam(required = false) Integer size) {
-		return ResponseEntity.ok(productionService.workOrders(search, page, size));
+		return ResponseEntity.ok(productionService.workOrders(search, clientIds, page, size));
 	}
 
 	@GetMapping("/services")

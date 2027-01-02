@@ -1,10 +1,11 @@
 package com.deviris.mssettings.service;
 
+import java.util.List;
 import java.util.Map;
 
 public interface ProductionService {
 
-	Map<String, Object> workOrders(String search, Integer page, Integer size);
+	Map<String, Object> workOrders(String search, List<Long> clientIds, Integer page, Integer size);
 
 	Map<String, Object> services(Long orderId, Integer page, Integer size);
 

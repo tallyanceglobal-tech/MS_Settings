@@ -54,6 +54,7 @@ public class DynamicEntityServiceImpl implements DynamicEntityService {
 	private final ResponseFieldFilter responseFieldFilter;
 	private final ObjectMapper objectMapper;
 	private final String publicLoginEntity;
+	private final ProductionCache productionCache;
 
 	public DynamicEntityServiceImpl(
 			UiConfigCacheService uiConfigCacheService,
@@ -65,7 +66,8 @@ public class DynamicEntityServiceImpl implements DynamicEntityService {
 			JdbcTemplate jdbcTemplate,
 			ResponseFieldFilter responseFieldFilter,
 			ObjectMapper objectMapper,
-			@Value("${auth.public-login-entity:USER_LOGIN}") String publicLoginEntity) {
+			@Value("${auth.public-login-entity:USER_LOGIN}") String publicLoginEntity,
+			ProductionCache productionCache) {
 		this.uiConfigCacheService = uiConfigCacheService;
 		this.entityTableResolver = entityTableResolver;
 		this.tableSchemaService = tableSchemaService;
@@ -76,6 +78,14 @@ public class DynamicEntityServiceImpl implements DynamicEntityService {
 		this.responseFieldFilter = responseFieldFilter;
 		this.objectMapper = objectMapper;
 		this.publicLoginEntity = publicLoginEntity;
+		this.productionCache = productionCache;
+	}
+
+	private void changed(ResolvedEntity entity) {
+		try {
+			productionCache.tableChanged(roleAccessService.resolveTenantIdForCurrentUser(), entity.schema.tableName());
+		} catch (RuntimeException ignored) {
+		}
 	}
 
 	@Override
@@ -121,6 +131,7 @@ public class DynamicEntityServiceImpl implements DynamicEntityService {
 	public Map<String, Object> create(String entityKey, Map<String, Object> body) {
 		ResolvedEntity entity = resolve(entityKey, true);
 		Object newId = insertRow(entity, body);
+		changed(entity);
 		return fetchRow(entity, String.valueOf(newId), null);
 	}
 
@@ -129,6 +140,7 @@ public class DynamicEntityServiceImpl implements DynamicEntityService {
 	public Map<String, Object> update(String entityKey, String id, Map<String, Object> body) {
 		ResolvedEntity entity = resolve(entityKey, true);
 		updateRow(entity, id, body, false);
+		changed(entity);
 		return fetchRow(entity, id, null);
 	}
 
@@ -138,6 +150,7 @@ public class DynamicEntityServiceImpl implements DynamicEntityService {
 		ResolvedEntity entity = resolve(entityKey, true);
 		requireDeleteAllowed(entity);
 		deleteRow(entity, id);
+		changed(entity);
 	}
 
 	@Override
@@ -181,6 +194,7 @@ public class DynamicEntityServiceImpl implements DynamicEntityService {
 			withRowContext("Row " + row, () -> created.add(insertRow(entity, rowBody)));
 		}
 
+		changed(entity);
 		Map<String, Object> result = new LinkedHashMap<>();
 		result.put("created", created);
 		result.put("updated", updated);
@@ -502,10 +516,33 @@ public class DynamicEntityServiceImpl implements DynamicEntityService {
 
 		return switch (dataType) {
 			case "number" -> convertNumber(label, raw, maxLength);
-			case "boolean" -> convertBoolean(label, raw);
+			case "boolean" -> booleanForColumn(field, (Boolean) convertBoolean(label, raw));
 			case "date" -> convertDate(label, raw, field.schema);
 			default -> convertString(field, label, raw, maxLength);
 		};
+	}
+
+	private Object booleanForColumn(TreatableField field, Boolean value) {
+		String dbType = field.schema.dataType() == null ? "" : field.schema.dataType().toLowerCase(Locale.ROOT);
+		if (!dbType.contains("char") && !dbType.contains("text")) {
+			return value;
+		}
+		String checked = fieldAttribute(field.config, "checkedValue");
+		String unchecked = fieldAttribute(field.config, "uncheckedValue");
+		return Boolean.TRUE.equals(value) ? (checked == null ? "Y" : checked) : (unchecked == null ? "N" : unchecked);
+	}
+
+	private String fieldAttribute(Map<String, Object> config, String key) {
+		String json = EntityFieldRules.asString(config.get("attributeJson"));
+		if (json == null) {
+			return null;
+		}
+		try {
+			JsonNode node = objectMapper.readTree(json).get(key);
+			return node == null || node.isNull() ? null : node.asText();
+		} catch (JsonProcessingException ex) {
+			return null;
+		}
 	}
 
 	private Object convertNumber(String label, Object raw, Integer maxLength) {
